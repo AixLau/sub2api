@@ -1863,6 +1863,8 @@ export default {
         last24Hours: '近24小时',
         last7Days: '近7天',
         last30Days: '近30天',
+        upstreamErrors: '上游错误',
+        totalUpstreamErrors: '30天上游错误',
         noData: '该账号暂无使用数据'
       }
     },

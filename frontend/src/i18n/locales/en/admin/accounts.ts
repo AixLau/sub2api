@@ -1793,6 +1793,8 @@ export default {
         last24Hours: 'Last 24 hours',
         last7Days: 'Last 7 days',
         last30Days: 'Last 30 days',
+        upstreamErrors: 'Upstream Errors',
+        totalUpstreamErrors: '30-Day Upstream Errors',
         noData: 'No usage data available for this account'
       },
       usageWindow: {

@@ -68,9 +68,10 @@ const CodexUsageProbeModel = "codex-auto-review"
 //go:embed instructions.txt
 var DefaultInstructions string
 
-// instructionsGPT51 / instructionsGPT52 / instructionsGPT55 / instructionsGPT6Astra
-// 为对应非 codex 模型的真实 Codex 编码 agent base prompt，用于模型感知的 instructions 选择。
-// GPT-5.5 同时作为 GPT-5 系列的 fallback（覆盖 5.3 / 5.4 等未单独维护 prompt 的版本）。
+// instructionsGPT51 / instructionsGPT52 / instructionsGPT55 / instructionsGPT56 /
+// instructionsGPT6Astra / instructionsGPT6Sol / instructionsGPT6Luna are official
+// Codex base prompts synced from openai/codex rust-v0.172.0 for model-aware
+// default instruction selection. GPT-5.5 remains the fallback for unpinned models.
 //
 //go:embed instructions_gpt5_1.txt
 var instructionsGPT51 string
@@ -90,6 +91,9 @@ var instructionsGPT6Astra string
 // Codex 同样按字面发送模板，见 codex-rs/prompts/src/model_instructions.rs）。
 // Source: openai/codex codex-rs/models-manager/models.json at 55b1c642f5d1.
 //
+//go:embed instructions_gpt5_6.txt
+var instructionsGPT56 string
+
 //go:embed instructions_gpt6_sol.txt
 var instructionsGPT6Sol string
 
@@ -99,13 +103,12 @@ var instructionsGPT6Luna string
 // GPT-5.6 Sol / Terra / Luna 共用同一份官方模板；GPT-6.1 Terra 为其专用模板。
 // Source: openai/codex codex-rs/models-manager/models.json at 55b1c642f5d1.
 //
-//go:embed instructions_gpt5_6.txt
-var instructionsGPT56 string
-
 //go:embed instructions_gpt6_1_terra.txt
 var instructionsGPT61Terra string
 
 // GPT-6.2 descriptors from the 2026-11-17 Codex models response, client 0.169.0.
+// GPT-6.2 descriptors preserve catalog metadata from the 2026-11-17 Codex models
+// response while syncing instructions_template to openai/codex rust-v0.172.0.
 //
 //go:embed codex_gpt62_sol.json
 var CodexGPT62SolMetadata []byte
@@ -113,15 +116,12 @@ var CodexGPT62SolMetadata []byte
 //go:embed codex_gpt62_astra.json
 var CodexGPT62AstraMetadata []byte
 
-// CodexGPT61SolMetadata is the complete official descriptor from openai/codex
-// b1e72963c3b71a9265a551e54beff078384efed9, codex-rs/models-manager/models.json.
+// CodexGPT61SolMetadata / CodexGPT61TerraMetadata are official descriptors from
+// openai/codex with instructions_template synced to rust-v0.172.0.
 //
 //go:embed codex_gpt61_sol.json
 var CodexGPT61SolMetadata []byte
 
-// CodexGPT61TerraMetadata is the complete official descriptor from openai/codex
-// 126a0ee92ed2c5e73cd8a8f7e37563e8527552d7, codex-rs/models-manager/models.json.
-//
 //go:embed codex_gpt61_terra.json
 var CodexGPT61TerraMetadata []byte
 
@@ -231,6 +231,10 @@ func CodexBaseInstructionsForModel(model string) string {
 		}
 	case strings.Contains(canonical, "codex"):
 		return DefaultInstructions
+	case strings.HasPrefix(canonical, "gpt-5.6"):
+		if v := strings.TrimSpace(instructionsGPT56); v != "" {
+			return instructionsGPT56
+		}
 	case strings.HasPrefix(canonical, "gpt-5.5"):
 		return latestCodexInstructions()
 	case strings.HasPrefix(canonical, "gpt-5.2"):

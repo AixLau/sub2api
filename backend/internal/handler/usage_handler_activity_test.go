@@ -48,7 +48,7 @@ func (s *dashboardActivityRepoStub) GetUserDashboardActivity(_ context.Context, 
 func TestDashboardActivityUsesAuthenticatedUserAndFixedWeekWindow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &dashboardActivityRepoStub{}
-	handler := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), nil, nil, nil)
+	handler := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		c.Set(string(middleware2.ContextKeyUser), middleware2.AuthSubject{UserID: 42})

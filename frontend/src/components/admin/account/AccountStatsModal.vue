@@ -195,6 +195,24 @@
                   formatTokens(stats.summary.today?.tokens || 0)
                 }}</span>
               </div>
+              <div
+                v-if="stats.summary.today_upstream_errors != null"
+                class="flex items-center justify-between"
+                data-testid="today-upstream-errors"
+              >
+                <span class="text-xs text-gray-500 dark:text-gray-400">{{
+                  t('admin.accounts.stats.upstreamErrors')
+                }}</span>
+                <span
+                  :class="[
+                    'text-sm font-semibold',
+                    stats.summary.today_upstream_errors > 0
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-gray-900 dark:text-white'
+                  ]"
+                  >{{ formatNumber(stats.summary.today_upstream_errors) }}</span
+                >
+              </div>
             </div>
           </div>
 
@@ -353,6 +371,18 @@
                 <span class="text-sm font-semibold text-gray-900 dark:text-white"
                   >{{ stats.summary.actual_days_used }} / {{ stats.summary.days }}</span
                 >
+              </div>
+              <div
+                v-if="stats.summary.total_upstream_errors != null"
+                class="flex items-center justify-between"
+                data-testid="total-upstream-errors"
+              >
+                <span class="text-xs text-gray-500 dark:text-gray-400">{{
+                  t('admin.accounts.stats.totalUpstreamErrors')
+                }}</span>
+                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{
+                  formatNumber(stats.summary.total_upstream_errors)
+                }}</span>
               </div>
             </div>
           </div>
@@ -568,14 +598,31 @@ const chartColors = computed(() => getChartTheme(isDarkMode.value))
 
 // Line chart data
 const trendChartData = computed(() => {
-  if (!trendStats.value?.history?.length) return null
+  const currentStats = trendStats.value
+  if (!currentStats?.history?.length) return null
+
+  // 运维监控关闭时后端不下发 upstream_errors，此时不画这条线。
+  const hasUpstreamErrors = currentStats.summary.total_upstream_errors != null
+  const upstreamErrorDatasets = hasUpstreamErrors
+    ? [
+        {
+          label: t('admin.accounts.stats.upstreamErrors'),
+          data: currentStats.history.map((h) => h.upstream_errors ?? 0),
+          borderColor: '#ef4444',
+          backgroundColor: 'rgba(239, 68, 68, 0.1)',
+          fill: false,
+          tension: 0.3,
+          yAxisID: 'y1'
+        }
+      ]
+    : []
 
   return {
-    labels: trendStats.value.history.map((h) => h.label),
+    labels: currentStats.history.map((h) => h.label),
     datasets: [
       {
         label: t('usage.accountBilled') + ' (USD)',
-        data: trendStats.value.history.map((h) => h.actual_cost),
+        data: currentStats.history.map((h) => h.actual_cost),
         borderColor: chartSeriesColors.primary,
         backgroundColor: colorWithAlpha(chartSeriesColors.primary, 0.1),
         fill: true,
@@ -584,7 +631,7 @@ const trendChartData = computed(() => {
       },
       {
         label: t('usage.userBilled') + ' (USD)',
-        data: trendStats.value.history.map((h) => h.user_cost),
+        data: currentStats.history.map((h) => h.user_cost),
         borderColor: chartSeriesColors.success,
         backgroundColor: colorWithAlpha(chartSeriesColors.success, 0.08),
         fill: false,
@@ -594,7 +641,7 @@ const trendChartData = computed(() => {
       },
       {
         label: t('admin.accounts.stats.requests'),
-        data: trendStats.value.history.map((h) => h.requests),
+        data: currentStats.history.map((h) => h.requests),
         borderColor: chartSeriesColors.warning,
         backgroundColor: colorWithAlpha(chartSeriesColors.warning, 0.1),
         fill: false,
@@ -603,7 +650,7 @@ const trendChartData = computed(() => {
       },
       {
         label: t('admin.accounts.stats.tokenUsage'),
-        data: trendStats.value.history.map((h) => h.tokens),
+        data: currentStats.history.map((h) => h.tokens),
         borderColor: chartSeriesColors.contrast,
         backgroundColor: colorWithAlpha(chartSeriesColors.contrast, 0.08),
         fill: false,
@@ -612,7 +659,7 @@ const trendChartData = computed(() => {
       },
       {
         label: t('admin.accounts.stats.cacheHitRate'),
-        data: trendStats.value.history.map((h) =>
+        data: currentStats.history.map((h) =>
           calculateCacheHitRate(h.input_tokens, h.cache_creation_tokens, h.cache_read_tokens)
         ),
         borderColor: chartSeriesColors.pink,
@@ -621,7 +668,8 @@ const trendChartData = computed(() => {
         tension: 0.3,
         borderDash: [2, 3],
         yAxisID: 'y3'
-      }
+      },
+      ...upstreamErrorDatasets
     ]
   }
 })
