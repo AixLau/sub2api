@@ -10,7 +10,6 @@ const {
   query,
   getStats,
   getDashboardModels,
-  getDashboardSnapshotV2,
   listMyErrorRequests,
   list,
   getAvailable,
@@ -22,7 +21,6 @@ const {
   query: vi.fn(),
   getStats: vi.fn(),
   getDashboardModels: vi.fn(),
-  getDashboardSnapshotV2: vi.fn(),
   listMyErrorRequests: vi.fn(),
   list: vi.fn(),
   getAvailable: vi.fn(),
@@ -34,9 +32,6 @@ const {
 
 const messages: Record<string, string> = {
   'admin.dashboard.timeRange': 'Time range',
-  'admin.dashboard.granularity': 'Granularity',
-  'admin.dashboard.day': 'Day',
-  'admin.dashboard.hour': 'Hour',
   'admin.users.columnSettings': 'Columns',
   'admin.usage.group': 'Group',
   'admin.usage.billingType': 'Billing type',
@@ -81,7 +76,6 @@ vi.mock('@/api', () => ({
     query,
     getStats,
     getDashboardModels,
-    getDashboardSnapshotV2,
     listMyErrorRequests,
   },
   keysAPI: {
@@ -118,21 +112,9 @@ const usageTableStub = {
   props: ['data', 'columns', 'showAccountBilling', 'showUpstreamEndpoint', 'showCostBreakdown'],
   template: '<div class="usage-table" :data-columns="JSON.stringify((columns || []).map((col) => col.key))" :data-show-account-billing="String(showAccountBilling)" :data-show-upstream-endpoint="String(showUpstreamEndpoint)" :data-show-cost-breakdown="String(showCostBreakdown)" />',
 }
-const tokenUsageTrendStub = {
-  props: ['showCost', 'showConsumptionTrend', 'showStandardCost', 'showCacheRate', 'chartHeightClass'],
-  template: '<div class="token-usage-trend" :data-show-cost="String(showCost)" :data-show-consumption-trend="String(showConsumptionTrend)" :data-show-standard-cost="String(showStandardCost)" :data-show-cache-rate="String(showCacheRate)" :data-height="chartHeightClass" />',
-}
 const usageStatsCardsStub = {
   props: ['showAccountCost', 'showStandardCost', 'showCost', 'strikeStandardCost'],
   template: '<div class="usage-stats-cards" :data-show-cost="String(showCost)" :data-show-account-cost="String(showAccountCost)" :data-show-standard-cost="String(showStandardCost)" :data-strike-standard-cost="String(strikeStandardCost)" />',
-}
-const distributionChartStub = {
-  props: ['showCost', 'showAccountCost', 'showStandardCost', 'metric'],
-  template: '<div class="distribution-chart" :data-show-cost="String(showCost)" :data-metric="String(metric)" :data-show-account-cost="String(showAccountCost)" :data-show-standard-cost="String(showStandardCost)" />',
-}
-const endpointDistributionChartStub = {
-  props: ['showCost', 'showStandardCost', 'metric'],
-  template: '<div class="endpoint-distribution-chart" :data-show-cost="String(showCost)" :data-metric="String(metric)" :data-show-standard-cost="String(showStandardCost)" />',
 }
 const calendarDateRangePickerStub = {
   emits: ['change'],
@@ -182,10 +164,6 @@ function mountUsageView() {
         Icon: true,
         UsageStatsCards: usageStatsCardsStub,
         UsageTable: usageTableStub,
-        ModelDistributionChart: distributionChartStub,
-        GroupDistributionChart: distributionChartStub,
-        EndpointDistributionChart: endpointDistributionChartStub,
-        TokenUsageTrend: tokenUsageTrendStub,
         UserErrorRequestsTable: simpleStub,
       },
     },
@@ -201,7 +179,6 @@ describe('user UsageView', () => {
     query.mockReset()
     getStats.mockReset()
     getDashboardModels.mockReset()
-    getDashboardSnapshotV2.mockReset()
     listMyErrorRequests.mockReset()
     list.mockReset()
     getAvailable.mockReset()
@@ -229,20 +206,12 @@ describe('user UsageView', () => {
       start_date: '2026-03-08',
       end_date: '2026-03-08',
     })
-    getDashboardSnapshotV2.mockResolvedValue({
-      generated_at: '2026-03-08T00:00:00Z',
-      start_date: '2026-03-08',
-      end_date: '2026-03-08',
-      granularity: 'hour',
-      trend: [],
-      groups: [],
-    })
     listMyErrorRequests.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 })
     list.mockResolvedValue({ items: [{ id: 1, name: 'demo-key' }], total: 1, page: 1, page_size: 100, pages: 1 })
     getAvailable.mockResolvedValue([{ id: 1, name: 'default' }])
   })
 
-  it('loads logs, stats, model stats, and snapshot on first render', async () => {
+  it('loads logs, stats, and model stats on first render', async () => {
     const wrapper = mountUsageView()
     await flushPromises()
 
@@ -250,16 +219,8 @@ describe('user UsageView', () => {
     expect(query).toHaveBeenCalled()
     expect(getStats).toHaveBeenCalled()
     expect(getDashboardModels).toHaveBeenCalled()
-    expect(getDashboardSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({
-      start_time: expect.any(String),
-      end_time: expect.any(String),
-      include_trend: true,
-      include_model_stats: false,
-      include_group_stats: true,
-    }))
-    const snapshotRange = getDashboardSnapshotV2.mock.calls[0][0] as { start_time: string; end_time: string }
-    expect(new Date(snapshotRange.end_time).getTime() - new Date(snapshotRange.start_time).getTime()).toBe(24 * 60 * 60 * 1000)
-    const exactRange = { start_time: snapshotRange.start_time, end_time: snapshotRange.end_time }
+    const statsRange = getStats.mock.calls[0][0] as { start_time: string; end_time: string }
+    const exactRange = { start_time: statsRange.start_time, end_time: statsRange.end_time }
     expect(query).toHaveBeenCalledWith(expect.objectContaining(exactRange), expect.anything())
     expect(getStats).toHaveBeenCalledWith(expect.objectContaining(exactRange))
     expect(getDashboardModels).toHaveBeenCalledWith(expect.objectContaining(exactRange))
@@ -289,7 +250,6 @@ describe('user UsageView', () => {
     query.mockClear()
     getStats.mockClear()
     getDashboardModels.mockClear()
-    getDashboardSnapshotV2.mockClear()
     listMyErrorRequests.mockClear()
     const freshLog = { ...usageLog, id: 2, created_at: now.toISOString() }
     query.mockResolvedValue({ items: [freshLog], total: 1, pages: 1 })
@@ -305,7 +265,7 @@ describe('user UsageView', () => {
     }
     expect(query).toHaveBeenCalledTimes(1)
     expect(query).toHaveBeenCalledWith(expect.objectContaining({ ...range, api_key_id: 1 }), expect.anything())
-    for (const request of [getStats, getDashboardModels, getDashboardSnapshotV2]) {
+    for (const request of [getStats, getDashboardModels]) {
       expect(request).toHaveBeenCalledTimes(1)
       expect(request).toHaveBeenCalledWith(expect.objectContaining({ ...range, api_key_id: 1 }))
     }
@@ -335,7 +295,6 @@ describe('user UsageView', () => {
     query.mockClear()
     getStats.mockClear()
     getDashboardModels.mockClear()
-    getDashboardSnapshotV2.mockClear()
 
     await wrapper.findAll('button').find((button) => button.text() === 'Refresh')!.trigger('click')
     await flushPromises()
@@ -343,7 +302,7 @@ describe('user UsageView', () => {
     const range = { start_date: '2026-09-01', end_date: '2026-09-02', start_time: undefined, end_time: undefined }
     expect(query).toHaveBeenCalledTimes(1)
     expect(query).toHaveBeenCalledWith(expect.objectContaining(range), expect.anything())
-    for (const request of [getStats, getDashboardModels, getDashboardSnapshotV2]) {
+    for (const request of [getStats, getDashboardModels]) {
       expect(request).toHaveBeenCalledTimes(1)
       expect(request).toHaveBeenCalledWith(expect.objectContaining(range))
     }
@@ -448,9 +407,6 @@ describe('user UsageView', () => {
           Icon: true,
           UsageStatsCards: usageStatsCardsStub,
           UsageTable: usageTableStub,
-          ModelDistributionChart: distributionChartStub,
-          GroupDistributionChart: distributionChartStub,
-          TokenUsageTrend: tokenUsageTrendStub,
         },
       },
     })
@@ -458,7 +414,6 @@ describe('user UsageView', () => {
     query.mockClear()
     getStats.mockClear()
     getDashboardModels.mockClear()
-    getDashboardSnapshotV2.mockClear()
 
     await wrapper.find('[data-test="calendar-range"]').trigger('click')
     await flushPromises()
@@ -471,7 +426,6 @@ describe('user UsageView', () => {
     }), expect.anything())
     expect(getStats).toHaveBeenCalledWith(expect.objectContaining({ start_time: undefined, end_time: undefined }))
     expect(getDashboardModels).toHaveBeenCalledWith(expect.objectContaining({ start_time: undefined, end_time: undefined }))
-    expect(getDashboardSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({ start_time: undefined, end_time: undefined }))
   })
 
   it('shows actual and struck-through standard cost while hiding account cost', async () => {
@@ -484,23 +438,8 @@ describe('user UsageView', () => {
     expect(summary.attributes('data-show-standard-cost')).toBe('undefined')
     expect(summary.attributes('data-strike-standard-cost')).toBe('true')
 
-    const distributionCharts = wrapper.findAll('.distribution-chart')
-    expect(distributionCharts.map((chart) => chart.attributes('data-metric'))).toEqual([
-      'tokens',
-      'actual_cost',
-    ])
-
-    for (const chart of distributionCharts) {
-      expect(chart.attributes('data-show-cost')).toBe('true')
-      expect(chart.attributes('data-show-account-cost')).toBe('false')
-      expect(chart.attributes('data-show-standard-cost')).toBe('undefined')
-    }
-
-    expect(wrapper.find('.endpoint-distribution-chart').exists()).toBe(false)
-    expect(wrapper.find('.token-usage-trend').attributes('data-show-cost')).toBe('false')
-    expect(wrapper.find('.token-usage-trend').attributes('data-show-consumption-trend')).toBe('false')
-    expect(wrapper.find('.token-usage-trend').attributes('data-show-cache-rate')).toBe('true')
-    expect(wrapper.find('.token-usage-trend').attributes('data-height')).toBe('h-80')
+    expect(wrapper.find('.distribution-chart').exists()).toBe(false)
+    expect(wrapper.find('.token-usage-trend').exists()).toBe(false)
 
     const tableColumns = JSON.parse(wrapper.find('.usage-table').attributes('data-columns') || '[]')
     expect(tableColumns).toContain('cost')
@@ -515,7 +454,7 @@ describe('user UsageView', () => {
     expect(wrapper.find('[data-usage-dashboard="tremor-shell"]').exists()).toBe(true)
     expect(wrapper.find('[data-usage-dashboard="summary"]').exists()).toBe(true)
     expect(wrapper.find('[data-usage-dashboard="controls"]').exists()).toBe(true)
-    expect(wrapper.find('[data-usage-dashboard="analytics"]').exists()).toBe(true)
+    expect(wrapper.find('[data-usage-dashboard="analytics"]').exists()).toBe(false)
     expect(wrapper.find('[data-usage-dashboard="records"]').exists()).toBe(true)
   })
 

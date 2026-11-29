@@ -9,7 +9,6 @@ const {
   userQuery,
   userGetStats,
   userGetDashboardModels,
-  userGetDashboardSnapshotV2,
   userKeysList,
   userGroupsGetAvailable,
   adminList,
@@ -22,7 +21,6 @@ const {
   userQuery: vi.fn(),
   userGetStats: vi.fn(),
   userGetDashboardModels: vi.fn(),
-  userGetDashboardSnapshotV2: vi.fn(),
   userKeysList: vi.fn(),
   userGroupsGetAvailable: vi.fn(),
   adminList: vi.fn(),
@@ -83,7 +81,6 @@ vi.mock('@/api', () => ({
     query: userQuery,
     getStats: userGetStats,
     getDashboardModels: userGetDashboardModels,
-    getDashboardSnapshotV2: userGetDashboardSnapshotV2,
   },
   keysAPI: {
     list: userKeysList,
@@ -231,14 +228,6 @@ describe('usage reasoning effort page display', () => {
     userQuery.mockReset().mockResolvedValue({ items: [userMappedLog], total: 1, pages: 1 })
     userGetStats.mockReset().mockResolvedValue(emptyStats)
     userGetDashboardModels.mockReset().mockResolvedValue({ models: [], start_date: '2026-08-25', end_date: '2026-08-25' })
-    userGetDashboardSnapshotV2.mockReset().mockResolvedValue({
-      generated_at: '2026-08-25T00:00:00Z',
-      start_date: '2026-08-25',
-      end_date: '2026-08-25',
-      granularity: 'hour',
-      trend: [],
-      groups: [],
-    })
     userKeysList.mockReset().mockResolvedValue({ items: [{ id: 1, name: 'user-key' }] })
     userGroupsGetAvailable.mockReset().mockResolvedValue([{ id: 1, name: 'default' }])
 

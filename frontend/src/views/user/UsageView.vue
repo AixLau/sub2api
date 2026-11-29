@@ -3,54 +3,16 @@
     <div class="space-y-6" data-usage-dashboard="tremor-shell">
       <UsageStatsCards data-usage-dashboard="summary" :stats="usageStats" :show-account-cost="false" :show-cost="true" :strike-standard-cost="true" />
 
-      <div class="space-y-4">
-        <div class="card p-4" data-usage-dashboard="controls">
-          <div class="flex flex-wrap items-center gap-4">
-            <div class="flex items-center gap-2">
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}:</span>
-              <DateRangePicker
-                v-model:start-date="startDate"
-                v-model:end-date="endDate"
-                @change="onDateRangeChange"
-              />
-            </div>
-            <div class="ml-auto flex items-center gap-2">
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.granularity') }}:</span>
-              <div class="w-28">
-                <Select v-model="granularity" :options="granularityOptions" @change="loadChartData" />
-              </div>
-            </div>
+      <div class="card p-4" data-usage-dashboard="controls">
+        <div class="flex flex-wrap items-center gap-4">
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}:</span>
+            <DateRangePicker
+              v-model:start-date="startDate"
+              v-model:end-date="endDate"
+              @change="onDateRangeChange"
+            />
           </div>
-        </div>
-
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2" data-usage-dashboard="analytics">
-          <ModelDistributionChart
-            v-model:metric="modelDistributionMetric"
-            :model-stats="requestedModelStats"
-            :loading="modelStatsLoading"
-            :show-source-toggle="false"
-            :show-metric-toggle="true"
-            :show-cost="true"
-            :enable-breakdown="false"
-            :show-account-cost="false"
-            :start-date="startDate"
-            :end-date="endDate"
-          />
-          <GroupDistributionChart
-            v-model:metric="groupDistributionMetric"
-            :group-stats="groupStats"
-            :loading="chartsLoading"
-            :show-metric-toggle="true"
-            :show-cost="true"
-            :enable-breakdown="false"
-            :show-account-cost="false"
-            :start-date="startDate"
-            :end-date="endDate"
-          />
-        </div>
-
-        <div class="grid grid-cols-1 gap-6">
-          <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" :show-cost="false" :show-consumption-trend="false" :show-cache-rate="true" chart-height-class="h-80" />
         </div>
       </div>
 
@@ -229,9 +191,6 @@ import Select, { type SelectOption } from '@/components/common/Select.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'
-import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
-import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'
-import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import Icon from '@/components/icons/Icon.vue'
 import UserErrorRequestsTable from '@/components/user/UserErrorRequestsTable.vue'
 import UserUsageRanking from '@/components/user/UserUsageRanking.vue'
@@ -242,9 +201,7 @@ import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usag
 import type {
   ApiKey,
   Group,
-  GroupStat,
   ModelStat,
-  TrendDataPoint,
   UsageLog,
   UsageQueryParams,
   UsageStatsResponse,
@@ -256,17 +213,10 @@ import { COMMON_ERROR_STATUS_CODES } from '@/utils/errorBadges'
 const { t } = useI18n()
 const appStore = useAppStore()
 
-type DistributionMetric = 'tokens' | 'actual_cost'
-
 const usageStats = ref<UsageStatsResponse | null>(null)
 const usageLogs = ref<UsageLog[]>([])
-const trendData = ref<TrendDataPoint[]>([])
-const requestedModelStats = ref<ModelStat[]>([])
-const groupStats = ref<GroupStat[]>([])
 
 const loading = ref(false)
-const chartsLoading = ref(false)
-const modelStatsLoading = ref(false)
 const exporting = ref(false)
 const errorRows = ref<UserErrorRequest[]>([])
 const errorLoading = ref(false)
@@ -320,7 +270,6 @@ const applyErrorFilters = () => {
 }
 
 let abortController: AbortController | null = null
-let chartReqSeq = 0
 let statsReqSeq = 0
 let modelStatsReqSeq = 0
 
@@ -345,19 +294,9 @@ const getLast24HoursRange = (): UsageRangeParams => {
   }
 }
 
-const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
-  const startTime = new Date(`${start}T00:00:00`).getTime()
-  const endTime = new Date(`${end}T00:00:00`).getTime()
-  return Math.ceil((endTime - startTime) / (1000 * 60 * 60 * 24)) <= 1 ? 'hour' : 'day'
-}
-
 const defaultRange = getLast24HoursRange()
 const startDate = ref(defaultRange.start_date)
 const endDate = ref(defaultRange.end_date)
-const granularity = ref<'day' | 'hour'>(getGranularityForRange(startDate.value, endDate.value))
-
-const modelDistributionMetric = ref<DistributionMetric>('tokens')
-const groupDistributionMetric = ref<DistributionMetric>('actual_cost')
 const activeTab = ref<'usage' | 'errors' | 'ranking'>('usage')
 const errorViewEnabled = computed(() => appStore.cachedPublicSettings?.allow_user_view_error_requests ?? false)
 const rankingViewEnabled = computed(() => appStore.cachedPublicSettings?.show_user_usage_ranking ?? false)
@@ -385,10 +324,6 @@ const sortState = reactive({
   sort_order: 'desc' as 'asc' | 'desc',
 })
 
-const granularityOptions = computed<SelectOption[]>(() => [
-  { value: 'day', label: t('admin.dashboard.day') },
-  { value: 'hour', label: t('admin.dashboard.hour') },
-])
 const requestTypeOptions = computed<SelectOption[]>(() => [
   { value: null, label: t('admin.usage.allTypes') },
   { value: 'ws_v2', label: t('usage.ws') },
@@ -485,47 +420,18 @@ const loadStats = async () => {
   }
 }
 
-const loadModelStats = async () => {
+const loadModelOptions = async () => {
   const seq = ++modelStatsReqSeq
-  modelStatsLoading.value = true
   try {
     const response = await usageAPI.getDashboardModels({
       ...normalizedFilters.value,
       model_source: 'requested',
     })
     if (seq !== modelStatsReqSeq) return
-    requestedModelStats.value = response.models || []
     refreshModelOptions(response.models || [])
   } catch (error) {
     if (seq !== modelStatsReqSeq) return
     console.error('Failed to load model stats:', error)
-    requestedModelStats.value = []
-  } finally {
-    if (seq === modelStatsReqSeq) modelStatsLoading.value = false
-  }
-}
-
-const loadChartData = async () => {
-  const seq = ++chartReqSeq
-  chartsLoading.value = true
-  try {
-    const snapshot = await usageAPI.getDashboardSnapshotV2({
-      ...normalizedFilters.value,
-      granularity: granularity.value,
-      include_trend: true,
-      include_model_stats: false,
-      include_group_stats: true,
-    })
-    if (seq !== chartReqSeq) return
-    trendData.value = snapshot.trend || []
-    groupStats.value = snapshot.groups || []
-  } catch (error) {
-    if (seq !== chartReqSeq) return
-    console.error('Failed to load chart data:', error)
-    trendData.value = []
-    groupStats.value = []
-  } finally {
-    if (seq === chartReqSeq) chartsLoading.value = false
   }
 }
 
@@ -543,8 +449,7 @@ const applyFilters = () => {
   pagination.page = 1
   void loadLogs()
   void loadStats()
-  void loadModelStats()
-  void loadChartData()
+  void loadModelOptions()
   resetErrorRows()
 }
 
@@ -558,8 +463,7 @@ const refreshData = () => {
   }
   void loadLogs()
   void loadStats()
-  void loadModelStats()
-  void loadChartData()
+  void loadModelOptions()
   if (activeTab.value === 'errors') void loadErrors()
 }
 
@@ -574,7 +478,6 @@ const resetFilters = () => {
     billing_type: null,
     billing_mode: null,
   }
-  granularity.value = getGranularityForRange(range.start_date, range.end_date)
   applyFilters()
   if (activeTab.value === 'errors') {
     errorFilter.value = { model: '', category: '', api_key_id: null, status_code: null }
@@ -594,7 +497,6 @@ const onDateRangeChange = (range: { startDate: string; endDate: string; preset: 
     start_time: nextRange.start_time,
     end_time: nextRange.end_time,
   }
-  granularity.value = getGranularityForRange(nextRange.start_date, nextRange.end_date)
   applyFilters()
 }
 
