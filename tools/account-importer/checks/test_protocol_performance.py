@@ -4,8 +4,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from local_relogin import DEFAULT_SOURCE_DIR, _load_upstream
@@ -15,6 +16,23 @@ UPSTREAM_AVAILABLE = (DEFAULT_SOURCE_DIR / 'platforms/chatgpt/protocol/auth_flow
 
 @unittest.skipUnless(UPSTREAM_AVAILABLE, 'Requires the pinned protocol source in the importer image')
 class ProtocolPerformanceTests(unittest.TestCase):
+    def test_bundled_sentinel_sdk_needs_no_runtime_download(self):
+        _load_upstream(DEFAULT_SOURCE_DIR)
+        from platforms.chatgpt.protocol.sentinel_quickjs import SENTINEL_VERSION, _ensure_sdk_file
+
+        with tempfile.TemporaryDirectory() as bundle, patch.dict(os.environ, {"ACCOUNT_IMPORT_SENTINEL_SDK_DIR": bundle}):
+            session = Mock()
+            sdk = Path(bundle) / SENTINEL_VERSION / "sdk.js"
+            sdk.parent.mkdir()
+            for missing_or_empty in (None, ""):
+                if missing_or_empty is not None:
+                    sdk.write_text(missing_or_empty)
+                with self.assertRaisesRegex(RuntimeError, "missing or empty"):
+                    _ensure_sdk_file(session, 10000)
+            sdk.write_text("/* test SDK */")
+            self.assertEqual(_ensure_sdk_file(session, 10000), sdk)
+            session.get.assert_not_called()
+
     def test_sentinel_deadlines_clear_on_success_rejection_and_timeout(self):
         source = (DEFAULT_SOURCE_DIR / 'platforms/chatgpt/protocol/openai_sentinel_quickjs.js').read_text()
         helper = source[source.index('async function withTimeout('):source.index('// ─── Main')]

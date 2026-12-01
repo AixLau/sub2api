@@ -247,3 +247,18 @@
 
          if not refresh_only_mode:
              self.get_auth_session()
+--- a/platforms/chatgpt/protocol/sentinel_quickjs.py
++++ b/platforms/chatgpt/protocol/sentinel_quickjs.py
+@@ -50,4 +50,11 @@
+ def _ensure_sdk_file(session: Any, timeout_ms: int) -> Path:
+-    """Download OpenAI's actual sdk.js to /tmp cache (one-shot per version)."""
++    """Use the bundled SDK when configured; otherwise use a local download cache."""
+     global _sdk_file_cache
++    bundle = os.getenv("ACCOUNT_IMPORT_SENTINEL_SDK_DIR")
++    if bundle:
++        sdk_file = Path(bundle) / SENTINEL_VERSION / "sdk.js"
++        if not sdk_file.is_file() or sdk_file.stat().st_size == 0:
++            raise RuntimeError(f"Bundled Sentinel SDK {SENTINEL_VERSION} is missing or empty")
++        return sdk_file
++
+     if _sdk_file_cache and _sdk_file_cache.exists():
