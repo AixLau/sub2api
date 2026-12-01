@@ -32,7 +32,8 @@ type DataPayload struct {
 	Accounts   []DataAccount `json:"accounts"`
 	// SkippedShadows 记录导出时被排除的 spark 影子账号数量(见 ExportData)。仅作可见性提示,
 	// 导入侧忽略该字段;omitempty 保持向后兼容。
-	SkippedShadows int `json:"skipped_shadows,omitempty"`
+	SkippedShadows              int `json:"skipped_shadows,omitempty"`
+	SkippedChatGPTSubscriptions int `json:"skipped_chatgpt_subscriptions,omitempty"`
 }
 
 type DataProxy struct {
@@ -117,8 +118,15 @@ func (h *AccountHandler) ExportData(c *gin.Context) {
 	// status,管理员可单独调)随之不进备份,还原后需在重建的影子上重新调优;前端按 skipped_shadows
 	// 提示用户(外审第5轮发现、第6轮裁决:保持排除 + 警告,不做完整往返)。
 	skippedShadows := 0
+	skippedChatGPTSubscriptions := 0
 	exportable := make([]service.Account, 0, len(accounts))
 	for i := range accounts {
+		if accounts[i].IsChatGPTSubscription() {
+			// These rotating grants may not be copied into another account or
+			// exported to the browser. Reauthorize after a separate restore.
+			skippedChatGPTSubscriptions++
+			continue
+		}
 		if accounts[i].IsCredentialShadow() {
 			skippedShadows++
 			continue
@@ -216,10 +224,11 @@ func (h *AccountHandler) ExportData(c *gin.Context) {
 	}
 
 	payload := DataPayload{
-		ExportedAt:     time.Now().UTC().Format(time.RFC3339),
-		Proxies:        dataProxies,
-		Accounts:       dataAccounts,
-		SkippedShadows: skippedShadows,
+		ExportedAt:                  time.Now().UTC().Format(time.RFC3339),
+		Proxies:                     dataProxies,
+		Accounts:                    dataAccounts,
+		SkippedShadows:              skippedShadows,
+		SkippedChatGPTSubscriptions: skippedChatGPTSubscriptions,
 	}
 
 	response.Success(c, payload)

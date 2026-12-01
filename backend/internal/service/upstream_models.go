@@ -1206,6 +1206,16 @@ func (s *AccountTestService) buildAntigravityAPIKeyModelsRequest(ctx context.Con
 }
 
 func (s *AccountTestService) buildOpenAIUpstreamModelsRequest(ctx context.Context, account *Account) (*http.Request, error) {
+	if account.IsChatGPTSubscription() {
+		if s.openaiGatewayService == nil {
+			return nil, chatGPTSubscriptionUnavailable()
+		}
+		token, _, err := s.openaiGatewayService.GetAccessToken(ctx, account)
+		if err != nil {
+			return nil, err
+		}
+		return s.openaiGatewayService.buildChatGPTSubscriptionRequest(ctx, http.MethodGet, "/models", token, nil)
+	}
 	if account.IsOpenAIOAuth() {
 		return s.buildOpenAIOAuthUpstreamModelsRequest(ctx, account)
 	}

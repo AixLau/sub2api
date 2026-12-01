@@ -1280,6 +1280,9 @@ func (s *OpenAIGatewayService) GetAccessToken(ctx context.Context, account *Acco
 		}
 		account = credAccount
 	}
+	if account.IsChatGPTSubscription() && s.openAITokenProvider == nil {
+		return "", "", chatGPTSubscriptionUnavailable()
+	}
 	switch account.Type {
 	case AccountTypeOAuth:
 		if account.IsOpenAIAgentIdentity() {

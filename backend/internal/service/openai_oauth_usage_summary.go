@@ -199,7 +199,7 @@ func (s *AccountUsageService) computeOpenAIOAuthUsageSummary(ctx context.Context
 	}
 	poolAccounts := make([]Account, 0, len(accounts))
 	for i := range accounts {
-		if !accounts[i].IsShadow() && accounts[i].QuotaDimensionOrDefault() == QuotaDimensionGlobal {
+		if !accounts[i].IsChatGPTSubscription() && !accounts[i].IsShadow() && accounts[i].QuotaDimensionOrDefault() == QuotaDimensionGlobal {
 			poolAccounts = append(poolAccounts, accounts[i])
 		}
 	}

@@ -2,10 +2,12 @@ package service
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/tidwall/gjson"
 )
 
@@ -16,6 +18,14 @@ func (s *OpenAIGatewayService) SetPluginManager(manager *PluginManager) {
 // doOpenAIUpstream 只在 OpenAI OAuth 能力绑定已启用时把真实请求交给插件。
 // 插件返回标准 http.Response，响应解析、错误映射、SSE 和计费仍由现有核心链处理。
 func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL string, account *Account) (*http.Response, error) {
+	if account.IsChatGPTSubscription() {
+		if request == nil || request.URL == nil || request.Method != http.MethodPost ||
+			request.URL.String() != openai.ChatGPTSubscriptionResource+"/responses" ||
+			(request.Host != "" && request.Host != "api.openai.com") || !HTTPUpstreamRedirectsDisabled(request.Context()) {
+			return nil, fmt.Errorf("ChatGPT subscription grants may only be sent to the official Responses endpoint")
+		}
+		return s.httpUpstream.Do(request, proxyURL, account.ID, account.Concurrency)
+	}
 	model := openAIOutboundRequestModel(request)
 	transport := openAIOutboundRequestTransport(request)
 	sentTicketState := ""

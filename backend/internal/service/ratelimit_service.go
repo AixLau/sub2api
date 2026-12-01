@@ -1245,6 +1245,24 @@ func (s *RateLimitService) handleCustomErrorCode(ctx context.Context, account *A
 // handle429 处理429限流错误
 // 解析响应头获取重置时间，标记账号为限流状态
 func (s *RateLimitService) handle429(ctx context.Context, account *Account, headers http.Header, responseBody []byte) {
+	if account.IsChatGPTSubscription() {
+		// Subscription Responses never supplies Codex window headers or reset
+		// credits. Reuse the generic Retry-After path, if OpenAI supplies one.
+		if raw := strings.TrimSpace(headers.Get("Retry-After")); raw != "" {
+			now := time.Now()
+			resetAt, err := http.ParseTime(raw)
+			if seconds, parseErr := strconv.Atoi(raw); parseErr == nil && seconds > 0 && seconds <= 604800 {
+				resetAt, err = now.Add(time.Duration(seconds)*time.Second), nil
+			}
+			if err == nil && resetAt.After(now) && resetAt.Before(now.Add(7*24*time.Hour+time.Second)) {
+				s.notifyAccountSchedulingBlocked(account, resetAt, "chatgpt_subscription_429")
+				_ = s.accountRepo.SetRateLimited(ctx, account.ID, resetAt)
+				return
+			}
+		}
+		s.apply429FallbackRateLimit(ctx, account, "chatgpt_subscription_429")
+		return
+	}
 	// OpenAI OAuth stays on the same account for the gateway's bounded retry
 	// window. Persisting a rate-limit reset on the first 429 would make the next
 	// retry ineligible and silently turn same-account recovery into a switch.

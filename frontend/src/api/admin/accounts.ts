@@ -489,6 +489,51 @@ export async function generateAuthUrl(
   return data
 }
 
+const chatGPTSubscriptionEndpoint = '/admin/openai/chatgpt-subscription'
+
+export interface ChatGPTSubscriptionAccountSettings {
+  name: string
+  notes?: string
+  concurrency: number
+  priority: number
+  rate_multiplier?: number
+  load_factor?: number
+  group_ids?: number[]
+  expires_at?: number
+  auto_pause_on_expired?: boolean
+  model_mapping?: Record<string, string>
+}
+
+export async function chatGPTSubscriptionCapabilities(): Promise<{ enabled: boolean }> {
+  const { data } = await apiClient.get<{ enabled: boolean }>(`${chatGPTSubscriptionEndpoint}/capabilities`)
+  return data
+}
+
+export async function generateChatGPTSubscriptionURL(proxyId?: number | null, accountId?: number): Promise<{ auth_url: string; session_id: string }> {
+  const { data } = await apiClient.post<{ auth_url: string; session_id: string }>(`${chatGPTSubscriptionEndpoint}/generate-auth-url`, {
+    proxy_id: proxyId ?? undefined, account_id: accountId
+  })
+  return data
+}
+
+export async function createChatGPTSubscriptionAccount(settings: ChatGPTSubscriptionAccountSettings, sessionId: string, callbackUrl: string): Promise<Account> {
+  const { data } = await apiClient.post<Account>(`${chatGPTSubscriptionEndpoint}/accounts`, {
+    ...settings, session_id: sessionId, callback_url: callbackUrl
+  })
+  return data
+}
+
+export async function reauthorizeChatGPTSubscription(accountId: number, sessionId: string, callbackUrl: string): Promise<void> {
+  await apiClient.post(`${chatGPTSubscriptionEndpoint}/accounts/${accountId}/reauthorize`, {
+    session_id: sessionId, callback_url: callbackUrl
+  })
+}
+
+export async function disconnectChatGPTSubscription(accountId: number): Promise<{ remote_revocation_confirmed: boolean }> {
+  const { data } = await apiClient.post<{ remote_revocation_confirmed: boolean }>(`${chatGPTSubscriptionEndpoint}/accounts/${accountId}/disconnect`)
+  return data
+}
+
 /**
  * Exchange authorization code for tokens
  * @param endpoint - API endpoint path
@@ -1204,6 +1249,11 @@ export const accountsAPI = {
   queryUpstreamUsage,
   syncUpstreamModelsPreview,
   generateAuthUrl,
+  chatGPTSubscriptionCapabilities,
+  generateChatGPTSubscriptionURL,
+  createChatGPTSubscriptionAccount,
+  reauthorizeChatGPTSubscription,
+  disconnectChatGPTSubscription,
   exchangeCode,
   refreshOpenAIToken,
   batchCreate,

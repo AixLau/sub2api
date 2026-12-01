@@ -574,6 +574,15 @@ func (r *accountRepository) updateLockedAccount(
 		return nil, err
 	}
 	account.Extra = extra
+	if account.IsChatGPTSubscription() {
+		// The row is already locked by lockAndMergeAccountProbeExtra. Do not
+		// let a settings edit resurrect a concurrently rotated/revoked grant.
+		durable, err := client.Account.Query().Where(dbaccount.IDEQ(account.ID)).Only(ctx)
+		if err != nil {
+			return nil, err
+		}
+		account.Credentials = service.PreserveChatGPTSubscriptionCredentials(account.Credentials, durable.Credentials)
+	}
 
 	schedulable := account.Schedulable
 	if account.Status == service.StatusError {

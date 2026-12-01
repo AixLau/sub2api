@@ -19,11 +19,12 @@ type dataResponse struct {
 }
 
 type dataPayload struct {
-	Type           string        `json:"type"`
-	Version        int           `json:"version"`
-	Proxies        []dataProxy   `json:"proxies"`
-	Accounts       []dataAccount `json:"accounts"`
-	SkippedShadows int           `json:"skipped_shadows"`
+	Type                        string        `json:"type"`
+	Version                     int           `json:"version"`
+	Proxies                     []dataProxy   `json:"proxies"`
+	Accounts                    []dataAccount `json:"accounts"`
+	SkippedShadows              int           `json:"skipped_shadows"`
+	SkippedChatGPTSubscriptions int           `json:"skipped_chatgpt_subscriptions"`
 }
 
 type dataProxy struct {
@@ -130,6 +131,22 @@ func TestExportDataIncludesSecrets(t *testing.T) {
 	require.Equal(t, "pass", resp.Data.Proxies[0].Password)
 	require.Len(t, resp.Data.Accounts, 1)
 	require.Equal(t, "secret", resp.Data.Accounts[0].Credentials["token"])
+}
+
+func TestChatGPTSubscriptionGrantIsNotExported(t *testing.T) {
+	router, adminSvc := setupAccountDataRouter()
+	adminSvc.accounts = []service.Account{{
+		ID: 21, Name: "subscription", Type: service.AccountTypeOAuth, Platform: service.PlatformOpenAI,
+		Credentials: map[string]any{"auth_mode": service.OpenAIAuthModeChatGPTSubscription, "refresh_token": "never-export-this"},
+	}}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/data", nil))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.NotContains(t, rec.Body.String(), "never-export-this")
+	var result dataResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+	require.Empty(t, result.Data.Accounts)
+	require.Equal(t, 1, result.Data.SkippedChatGPTSubscriptions)
 }
 
 func TestExportDataWithoutProxies(t *testing.T) {

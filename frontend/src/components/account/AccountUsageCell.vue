@@ -125,6 +125,12 @@
       </ClaudeResetCreditsCell>
     </template>
 
+    <template v-else-if="isChatGPTSubscription(account)">
+      <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" class="text-xs text-gray-500 hover:underline dark:text-gray-400">
+        {{ t('admin.accounts.chatgptSubscription.quota') }}
+      </a>
+    </template>
+
     <!-- OpenAI OAuth accounts: single source from /usage API -->
     <template v-else-if="account.platform === 'openai' && account.type === 'oauth'">
       <div
@@ -786,6 +792,7 @@ import { adminAPI } from '@/api/admin'
 import type { Account, AccountUsageInfo, GeminiCredentials, WindowStats } from '@/types'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import { buildAccountUsageRefreshKey } from '@/utils/accountUsageRefresh'
+import { isChatGPTSubscription } from '@/utils/chatGPTSubscription'
 import { enqueueUsageRequest } from '@/utils/usageLoadQueue'
 import { formatCompactNumber, formatDateTime } from '@/utils/format'
 import { isOfficialGeminiBaseUrl } from '@/utils/geminiExplicitCache'

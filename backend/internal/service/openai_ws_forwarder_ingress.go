@@ -84,6 +84,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	if account == nil {
 		return errors.New("account is nil")
 	}
+	if account.IsChatGPTSubscription() {
+		return chatGPTSubscriptionUnsupported()
+	}
 	if err := s.codexWebSocketRestrictionError(ctx, c, account, firstClientMessage); err != nil {
 		return err
 	}

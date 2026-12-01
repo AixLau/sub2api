@@ -18,6 +18,7 @@ type OpenAIOAuthService struct {
 	proxyRepo            ProxyRepository
 	oauthClient          OpenAIOAuthClient
 	privacyClientFactory PrivacyClientFactory // 用于调用 chatgpt.com/backend-api（ImpersonateChrome）
+	subscription         *chatGPTSubscriptionOAuth
 }
 
 // NewOpenAIOAuthService creates a new OpenAI OAuth service
@@ -126,6 +127,9 @@ type OpenAITokenInfo struct {
 	OrganizationID        string `json:"organization_id,omitempty"`
 	PlanType              string `json:"plan_type,omitempty"`
 	SubscriptionExpiresAt string `json:"subscription_expires_at,omitempty"`
+	subscriptionSubject   string
+	subscriptionScope     string
+	subscriptionRefreshAt *time.Time
 }
 
 // ExchangeCode exchanges authorization code for tokens
@@ -338,6 +342,11 @@ func (s *OpenAIOAuthService) RefreshAccountToken(ctx context.Context, account *A
 	if account.Type != AccountTypeOAuth {
 		return nil, infraerrors.New(http.StatusBadRequest, "OPENAI_OAUTH_INVALID_ACCOUNT_TYPE", "account is not an OAuth account")
 	}
+	if account.IsChatGPTSubscription() {
+		// The raw Codex refresh path must not rotate a subscription grant
+		// without the shared lock and durable compare-and-swap.
+		return nil, chatGPTSubscriptionUnsupported()
+	}
 
 	var proxyURL string
 	if account.ProxyID != nil && s.proxyRepo != nil {
@@ -420,6 +429,15 @@ func (s *OpenAIOAuthService) BuildAccountCredentials(tokenInfo *OpenAITokenInfo)
 	}
 	if strings.TrimSpace(tokenInfo.ClientID) != "" {
 		creds["client_id"] = strings.TrimSpace(tokenInfo.ClientID)
+	}
+	if tokenInfo.subscriptionSubject != "" {
+		creds[openAIAuthModeCredentialKey] = OpenAIAuthModeChatGPTSubscription
+		creds[chatGPTSubscriptionSubjectKey] = tokenInfo.subscriptionSubject
+		creds["scope"] = tokenInfo.subscriptionScope
+		creds["token_type"] = "Bearer"
+		if tokenInfo.subscriptionRefreshAt != nil {
+			creds[chatGPTSubscriptionRefreshAtKey] = tokenInfo.subscriptionRefreshAt.UTC().Format(time.RFC3339Nano)
+		}
 	}
 	if tokenInfo.AuthMode == OpenAIAuthModePersonalAccessToken {
 		creds[openAIAuthModeCredentialKey] = OpenAIAuthModePersonalAccessToken

@@ -657,6 +657,9 @@ func (s *AccountUsageService) getUsageForAccount(ctx context.Context, account *A
 		return nil, fmt.Errorf("account is required")
 	}
 	accountID := account.ID
+	if account.IsChatGPTSubscription() {
+		return &UsageInfo{}, nil // OpenAI does not expose subscription windows on this route.
+	}
 
 	// Dedicated UI load-test accounts must remain fully interactive without ever
 	// contacting Anthropic with synthetic credentials. Reuse the same persisted
@@ -888,7 +891,7 @@ func (s *AccountUsageService) GetUsageBatch(ctx context.Context, accountIDs []in
 			var usageErr error
 			if supportsAnthropicPassiveUsage(account) {
 				usage, usageErr = s.getPassiveUsageForAccount(gctx, account)
-			} else if account.Platform == PlatformOpenAI && account.Type == AccountTypeOAuth {
+			} else if account.IsOpenAIOAuth() {
 				// Attach all OpenAI local window statistics in one query after the
 				// per-account usage snapshots have been collected.
 				usage, usageErr = s.getOpenAIUsage(gctx, account, force, false)
@@ -928,7 +931,7 @@ func (s *AccountUsageService) enrichOpenAIUsageBatch(
 	queries := make([]AccountWindowStatsQuery, 0, len(usageByAccount))
 	for accountID, usage := range usageByAccount {
 		account := accountsByID[accountID]
-		if account == nil || account.Platform != PlatformOpenAI || account.Type != AccountTypeOAuth || usage == nil {
+		if account == nil || !account.IsOpenAIOAuth() || usage == nil {
 			continue
 		}
 		query := AccountWindowStatsQuery{AccountID: accountID}
