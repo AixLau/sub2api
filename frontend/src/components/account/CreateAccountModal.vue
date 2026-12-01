@@ -435,9 +435,25 @@
               <Icon name="key" size="sm" />
             </div>
             <div>
-              <span class="block text-sm font-medium text-gray-900 dark:text-white">OAuth</span>
+              <span class="block text-sm font-medium text-gray-900 dark:text-white">Codex OAuth</span>
               <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.types.chatgptOauth') }}</span>
             </div>
+          </button>
+
+          <button
+            v-if="chatGPTSubscriptionEnabled"
+            type="button"
+            @click="accountCategory = 'chatgpt-subscription'"
+            :class="[
+              'flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
+              isChatGPTSubscriptionFlow ? 'border-green-500 bg-green-50 dark:bg-green-900/20' : 'border-gray-200 hover:border-green-300 dark:border-dark-600 dark:hover:border-green-700'
+            ]"
+          >
+            <Icon name="key" size="sm" />
+            <span>
+              <span class="block text-sm font-medium text-gray-900 dark:text-white">{{ t('admin.accounts.chatgptSubscription.title') }}</span>
+              <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.chatgptSubscription.description') }}</span>
+            </span>
           </button>
 
           <button
@@ -3302,7 +3318,7 @@
 
       <!-- OpenAI 自动透传开关（OAuth/API Key） -->
       <div
-        v-if="form.platform === 'openai'"
+        v-if="form.platform === 'openai' && !isChatGPTSubscriptionFlow"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between">
@@ -3347,7 +3363,7 @@
 
       <!-- OpenAI Codex namespace 工具摊平（兼容开关，仅 OAuth） -->
       <div
-        v-if="form.platform === 'openai' && form.type === 'oauth'"
+        v-if="form.platform === 'openai' && form.type === 'oauth' && !isChatGPTSubscriptionFlow"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="flex items-center justify-between">
@@ -3792,7 +3808,15 @@
 
     <!-- Step 2: OAuth Authorization -->
     <div v-else class="space-y-5">
+      <ChatGPTSubscriptionAuthorization
+        v-if="isChatGPTSubscriptionFlow"
+        ref="chatGPTSubscriptionRef"
+        :proxy-id="form.proxy_id"
+        :settings="chatGPTSubscriptionSettings"
+        @authorized="onChatGPTSubscriptionCreated"
+      />
       <OAuthAuthorizationFlow
+        v-else
         ref="oauthFlowRef"
         :add-method="form.platform === 'anthropic' ? addMethod : 'oauth'"
         :auth-url="currentAuthUrl"
@@ -3875,7 +3899,16 @@
           {{ t('common.back') }}
         </button>
         <button
-          v-if="isManualInputMethod"
+          v-if="isChatGPTSubscriptionFlow"
+          type="button"
+          class="btn btn-primary"
+          :disabled="!chatGPTSubscriptionRef?.canSubmit"
+          @click="chatGPTSubscriptionRef?.submit()"
+        >
+          {{ t('common.create') }}
+        </button>
+        <button
+          v-else-if="isManualInputMethod"
           type="button"
           :disabled="!canExchangeCode"
           class="btn btn-primary"
@@ -4254,6 +4287,7 @@ import {
   type OpenAIWSMode
 } from '@/utils/openaiWsMode'
 import OAuthAuthorizationFlow from './OAuthAuthorizationFlow.vue'
+import ChatGPTSubscriptionAuthorization from './ChatGPTSubscriptionAuthorization.vue'
 
 // Type for exposed OAuthAuthorizationFlow component
 // Note: defineExpose automatically unwraps refs, so we use the unwrapped types
@@ -4429,7 +4463,9 @@ interface TempUnschedRuleForm {
 // State
 const step = ref(1)
 const submitting = ref(false)
-const accountCategory = ref<'oauth-based' | 'apikey' | 'bedrock' | 'service_account'>('oauth-based') // UI selection for account category
+const accountCategory = ref<'oauth-based' | 'chatgpt-subscription' | 'apikey' | 'bedrock' | 'service_account'>('oauth-based')
+const chatGPTSubscriptionEnabled = ref(false)
+const chatGPTSubscriptionRef = ref<InstanceType<typeof ChatGPTSubscriptionAuthorization> | null>(null)
 const addMethod = ref<AddMethod>('oauth') // For oauth-based: 'oauth' or 'setup-token'
 const apiKeyBaseUrl = ref('https://api.anthropic.com')
 const apiKeyValue = ref('')
@@ -5094,6 +5130,26 @@ const form = reactive({
   expires_at: null as number | null
 })
 
+const isChatGPTSubscriptionFlow = computed(() => form.platform === 'openai' && accountCategory.value === 'chatgpt-subscription')
+const chatGPTSubscriptionSettings = computed(() => ({
+  name: form.name,
+  notes: form.notes,
+  concurrency: form.concurrency,
+  priority: form.priority,
+  rate_multiplier: form.rate_multiplier,
+  load_factor: form.load_factor ?? undefined,
+  group_ids: form.group_ids,
+  expires_at: form.expires_at ?? undefined,
+  auto_pause_on_expired: autoPauseOnExpired.value,
+  model_mapping: buildModelMappingObject(modelRestrictionMode.value, allowedModels.value, modelMappings.value) ?? undefined
+}))
+
+const onChatGPTSubscriptionCreated = () => {
+  appStore.showSuccess(t('admin.accounts.accountCreated'))
+  emit('created')
+  handleClose()
+}
+
 // Helper to check if current type needs OAuth flow
 const isOAuthFlow = computed(() => {
   // Antigravity upstream 类型不需要 OAuth 流程
@@ -5104,7 +5160,7 @@ const isOAuthFlow = computed(() => {
   if (form.platform === 'anthropic' && accountCategory.value === 'bedrock') {
     return false
   }
-  return accountCategory.value === 'oauth-based'
+  return accountCategory.value === 'oauth-based' || isChatGPTSubscriptionFlow.value
 })
 
 const isGrokSSOInputMethod = computed(() => form.platform === 'grok' && oauthFlowRef.value?.inputMethod === 'sso_cookie')
@@ -5167,6 +5223,19 @@ watch(
   }
 )
 
+watch([() => props.show, () => form.platform], async ([show, platform], _, onCleanup) => {
+  chatGPTSubscriptionEnabled.value = false
+  if (!show || platform !== 'openai') return
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    const capabilities = await adminAPI.accounts.chatGPTSubscriptionCapabilities()
+    if (current) chatGPTSubscriptionEnabled.value = capabilities.enabled
+  } catch {
+    // A disabled or older backend leaves the existing Codex and API-key paths available.
+  }
+})
+
 // Sync form.type based on accountCategory, addMethod, and platform-specific type
 watch(
   [accountCategory, addMethod, antigravityAccountType, () => form.platform],
@@ -5183,7 +5252,7 @@ watch(
     }
     if ((form.platform === 'gemini' || form.platform === 'anthropic') && category === 'service_account') {
       form.type = 'service_account' as AccountType
-    } else if (category === 'oauth-based') {
+    } else if (category === 'oauth-based' || (category === 'chatgpt-subscription' && form.platform === 'openai')) {
       form.type = form.platform === 'anthropic' ? method as AccountType : 'oauth'
     } else {
       form.type = 'apikey'
@@ -5196,6 +5265,9 @@ watch(
 watch(
   () => form.platform,
   (newPlatform) => {
+    if (newPlatform !== 'openai' && accountCategory.value === 'chatgpt-subscription') {
+      accountCategory.value = 'oauth-based'
+    }
     // Reset base URL based on platform
     if (isMultiProtocolApiKeyPlatform(newPlatform)) {
       const mode = newPlatform === 'opencode_go' ? openCodeAccountMode.value : accountMode.value

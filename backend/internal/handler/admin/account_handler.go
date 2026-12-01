@@ -1417,6 +1417,10 @@ func (h *AccountHandler) refreshSingleAccount(ctx context.Context, account *serv
 	if !account.IsOAuth() {
 		return nil, "", infraerrors.BadRequest("NOT_OAUTH", "cannot refresh non-OAuth account")
 	}
+	if account.IsChatGPTSubscription() {
+		updated, err := h.openaiOAuthService.RefreshStoredChatGPTSubscription(ctx, account)
+		return updated, "", err
+	}
 	// spark 影子凭据由母账号管理、自身恒空,刷新无意义且会先打上游;在调用上游前早拒
 	// (覆盖单账号与批量两入口;批量侧将其计为 failed 并附说明)(外审第6轮)。
 	if account.IsCredentialShadow() {

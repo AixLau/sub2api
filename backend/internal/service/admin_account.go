@@ -531,6 +531,10 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 }
 
 func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccountInput) (*Account, error) {
+	if input.Credentials[openAIAuthModeCredentialKey] == OpenAIAuthModeChatGPTSubscription &&
+		(!hasChatGPTSubscriptionAuthorization(ctx) || input.Platform != PlatformOpenAI || input.Type != AccountTypeOAuth) {
+		return nil, infraerrors.BadRequest("CHATGPT_SUBSCRIPTION_AUTHORIZATION_REQUIRED", "Add ChatGPT subscription accounts through Sign in with ChatGPT")
+	}
 	if input.Platform == PlatformOpenAI {
 		if err := validateOpenAIFastExtra(input.Extra); err != nil {
 			return nil, err
@@ -609,7 +613,7 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	AfterAccountCommit(ctx, func(_ context.Context) {
 		// OAuth 账号：创建后异步设置隐私。
 		// 使用 Ensure（幂等）而非 Force：新建账号 Extra 为空时效果相同，但更安全。
-		if account.Type == AccountTypeOAuth {
+		if account.Type == AccountTypeOAuth && !account.IsChatGPTSubscription() {
 			switch account.Platform {
 			case PlatformOpenAI:
 				go func() {
@@ -643,6 +647,18 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	}
 	if account.Platform == PlatformTypeSafe && input.Type != "" && input.Type != AccountTypeAPIKey {
 		return nil, errors.New("typesafe accounts only support apikey credentials")
+	}
+	if account.IsChatGPTSubscription() {
+		if input.Type != "" && input.Type != AccountTypeOAuth {
+			return nil, chatGPTSubscriptionUnsupported()
+		}
+		if input.Credentials != nil {
+			// The normal settings editor may send redacted credentials. Only the
+			// dedicated authorization/refresh endpoints may change the grant.
+			input.Credentials = PreserveChatGPTSubscriptionCredentials(input.Credentials, account.Credentials)
+		}
+	} else if input.Credentials[openAIAuthModeCredentialKey] == OpenAIAuthModeChatGPTSubscription {
+		return nil, infraerrors.BadRequest("CHATGPT_SUBSCRIPTION_AUTHORIZATION_REQUIRED", "Add ChatGPT subscription accounts through Sign in with ChatGPT")
 	}
 	var normalizedExtra map[string]any
 	if input.Extra != nil {
@@ -1145,7 +1161,17 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	// 影子账号绝不持有凭据:批量更新携带凭据时,目标中不得含影子(外审 G5,与单账号
 	// UpdateAccount 守卫对齐)。覆盖显式 IDs 与 filter 解析出的 IDs(此处 AccountIDs 已解析完成)。
 	if len(input.Credentials) > 0 {
+		if input.Credentials[openAIAuthModeCredentialKey] == OpenAIAuthModeChatGPTSubscription {
+			return nil, chatGPTSubscriptionUnsupported()
+		}
 		for _, acc := range cachedTargets {
+			if acc.IsChatGPTSubscription() {
+				for _, key := range chatGPTSubscriptionManagedCredentials {
+					if _, ok := input.Credentials[key]; ok {
+						return nil, chatGPTSubscriptionUnsupported()
+					}
+				}
+			}
 			if acc != nil && acc.IsCredentialShadow() {
 				return nil, infraerrors.Newf(http.StatusBadRequest, "SPARK_SHADOW_NO_CREDENTIALS",
 					"spark shadow account %d cannot hold credentials; manage credentials on the parent account", acc.ID)
@@ -1787,7 +1813,7 @@ func (s *adminServiceImpl) ResetAccountQuota(ctx context.Context, id int64) erro
 // EnsureOpenAIPrivacy checks an OpenAI OAuth account and disables training when
 // privacy has not already been established or has previously failed.
 func (s *adminServiceImpl) EnsureOpenAIPrivacy(ctx context.Context, account *Account) string {
-	if account == nil || account.IsCredentialShadow() || account.Platform != PlatformOpenAI || account.Type != AccountTypeOAuth {
+	if account == nil || account.IsCredentialShadow() || !account.IsOpenAIOAuth() {
 		return ""
 	}
 	if s.privacyClientFactory == nil || shouldSkipOpenAIPrivacyEnsure(account.Extra) {
@@ -1817,7 +1843,7 @@ func (s *adminServiceImpl) ForceOpenAIPrivacy(ctx context.Context, account *Acco
 	if account.IsCredentialShadow() {
 		return ""
 	}
-	if account.Platform != PlatformOpenAI || account.Type != AccountTypeOAuth {
+	if !account.IsOpenAIOAuth() {
 		return ""
 	}
 	if s.privacyClientFactory == nil {

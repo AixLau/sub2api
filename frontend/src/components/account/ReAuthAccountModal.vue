@@ -31,7 +31,9 @@
             }}</span>
             <span class="text-sm text-gray-500 dark:text-gray-400">
               {{
-                isOpenAI
+                isSubscription
+                  ? t('admin.accounts.chatgptSubscription.title')
+                  : isOpenAI
                   ? t('admin.accounts.openaiAccount')
                   : isGemini
                     ? t('admin.accounts.geminiAccount')
@@ -116,7 +118,16 @@
         </div>
       </div>
 
+      <ChatGPTSubscriptionAuthorization
+        v-if="isSubscription"
+        :key="account.id"
+        ref="chatGPTSubscriptionRef"
+        :account-id="account.id"
+        :proxy-id="account.proxy_id"
+        @authorized="onChatGPTSubscriptionReauthorized"
+      />
       <OAuthAuthorizationFlow
+        v-else
         ref="oauthFlowRef"
         :add-method="addMethod"
         :auth-url="currentAuthUrl"
@@ -142,7 +153,16 @@
           {{ t('common.cancel') }}
         </button>
         <button
-          v-if="isManualInputMethod"
+          v-if="isSubscription"
+          type="button"
+          class="btn btn-primary"
+          :disabled="!chatGPTSubscriptionRef?.canSubmit"
+          @click="chatGPTSubscriptionRef?.submit()"
+        >
+          {{ t('admin.accounts.reAuthorize') }}
+        </button>
+        <button
+          v-else-if="isManualInputMethod"
           type="button"
           :disabled="!canExchangeCode"
           class="btn btn-primary"
@@ -196,6 +216,8 @@ import type { Account } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import OAuthAuthorizationFlow from './OAuthAuthorizationFlow.vue'
+import ChatGPTSubscriptionAuthorization from './ChatGPTSubscriptionAuthorization.vue'
+import { isChatGPTSubscription } from '@/utils/chatGPTSubscription'
 
 // Type for exposed OAuthAuthorizationFlow component
 // Note: defineExpose automatically unwraps refs, so we use the unwrapped types
@@ -230,6 +252,7 @@ const antigravityOAuth = useAntigravityOAuth()
 
 // Refs
 const oauthFlowRef = ref<OAuthFlowExposed | null>(null)
+const chatGPTSubscriptionRef = ref<InstanceType<typeof ChatGPTSubscriptionAuthorization> | null>(null)
 
 // State
 const addMethod = ref<AddMethod>('oauth')
@@ -237,6 +260,7 @@ const geminiOAuthType = ref<'code_assist' | 'google_one' | 'ai_studio'>('code_as
 
 // Computed - check platform
 const isOpenAI = computed(() => props.account?.platform === 'openai')
+const isSubscription = computed(() => isChatGPTSubscription(props.account))
 const isOpenAILike = computed(() => isOpenAI.value)
 const isGemini = computed(() => props.account?.platform === 'gemini')
 const isAnthropic = computed(() => props.account?.platform === 'anthropic')
@@ -321,6 +345,12 @@ const resetState = () => {
 
 const handleClose = () => {
   emit('close')
+}
+
+const onChatGPTSubscriptionReauthorized = () => {
+  appStore.showSuccess(t('admin.accounts.reAuthorizedSuccess'))
+  emit('reauthorized')
+  handleClose()
 }
 
 const handleGenerateUrl = async () => {

@@ -569,6 +569,9 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 	body []byte,
 	token string,
 ) (*http.Request, error) {
+	if account.IsChatGPTSubscription() {
+		return s.buildUpstreamRequest(ctx, c, account, body, token, true, "", false)
+	}
 	ctx = context.WithValue(ctx, ctxkey.ClientSessionID, ExtractClientSessionID(c))
 	targetURL := openaiPlatformAPIURL
 	switch account.Type {
@@ -1673,6 +1676,12 @@ func openAIStreamFailedEventSemanticStatus(payload []byte, message string) int {
 	}
 
 	code := openAIStreamFailedEventErrorCode(payload)
+	switch code {
+	case "subscription_sharing_usage_limit_exceeded":
+		return http.StatusTooManyRequests
+	case "subscription_sharing_invalid_user", "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context":
+		return http.StatusUnauthorized
+	}
 	errType := strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, "response.error.type").String()))
 	if errType == "" {
 		errType = strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, "error.type").String()))

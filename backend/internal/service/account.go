@@ -47,6 +47,8 @@ type Account struct {
 	UpdatedAt          time.Time
 
 	Schedulable bool
+	// ChatGPTSubscriptionGrantPresent is a credential-free scheduler projection.
+	ChatGPTSubscriptionGrantPresent bool `json:",omitempty"`
 
 	RateLimitedAt    *time.Time
 	RateLimitResetAt *time.Time
@@ -193,6 +195,9 @@ func (a *Account) EffectiveLoadFactor() int {
 
 func (a *Account) IsSchedulable() bool {
 	if !a.IsActive() || !a.Schedulable {
+		return false
+	}
+	if a.IsChatGPTSubscription() && !a.ChatGPTSubscriptionGrantPresent && !a.HasChatGPTSubscriptionGrant() {
 		return false
 	}
 	now := time.Now()
@@ -991,6 +996,9 @@ func (a *Account) isModelMappingSupported(requestedModel string) bool {
 		return len(mapping) == 0 || mappingSupportsRequestedModel(mapping, strings.TrimSpace(requestedModel))
 	}
 	mapping := a.GetModelMapping()
+	if a.IsChatGPTSubscription() && !isChatGPTSubscriptionModel(a.GetMappedModel(requestedModel)) {
+		return false
+	}
 	if len(mapping) == 0 {
 		if a.IsOpenAIOAuth() {
 			return isOpenAIOAuthServableModel(requestedModel)
@@ -1480,20 +1488,20 @@ func (a *Account) IsAnthropic() bool {
 }
 
 func (a *Account) IsOpenAIOAuth() bool {
-	return a.IsOpenAI() && a.Type == AccountTypeOAuth
+	return a.IsOpenAI() && a.Type == AccountTypeOAuth && !a.IsChatGPTSubscription()
 }
 
 // IsOpenAIOAuthLike reports OpenAI credentials that use the ChatGPT/Codex
 // inference protocol. Setup tokens share that forwarding contract but do not
 // participate in the refreshable OAuth credential lifecycle.
 func (a *Account) IsOpenAIOAuthLike() bool {
-	return a != nil && a.IsOpenAI() && (a.Type == AccountTypeOAuth || a.Type == AccountTypeSetupToken)
+	return a != nil && (a.IsOpenAIOAuth() || (a.IsOpenAI() && a.Type == AccountTypeSetupToken))
 }
 
 // UsesOpenAICodexProtocol preserves legacy OpenAI gateway OAuth routing for
 // accounts whose platform is implicit, while adding OpenAI SetupToken.
 func (a *Account) UsesOpenAICodexProtocol() bool {
-	return a != nil && (a.Type == AccountTypeOAuth || a.IsOpenAIOAuthLike())
+	return a != nil && !a.IsChatGPTSubscription() && (a.Type == AccountTypeOAuth || a.IsOpenAIOAuthLike())
 }
 
 func (a *Account) IsOpenAIChatGPTSubscription() bool {
@@ -1756,7 +1764,7 @@ func (a *Account) GetOpenAIAccessToken() string {
 }
 
 func (a *Account) GetOpenAIRefreshToken() string {
-	if !a.IsOpenAIOAuth() {
+	if !a.IsOpenAIOAuth() && !a.IsChatGPTSubscription() {
 		return ""
 	}
 	return a.GetCredential("refresh_token")
@@ -1935,6 +1943,9 @@ func (a *Account) GetOpenAISessionID() string {
 func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapability) bool {
 	if a == nil {
 		return false
+	}
+	if a.IsChatGPTSubscription() {
+		return capability == "" || capability == OpenAIEndpointCapabilityResponses || capability == OpenAIEndpointCapabilityChatCompletions
 	}
 	if capability == OpenAIEndpointCapabilitySeedance {
 		configured, _ := a.openAIEndpointCapabilitySet()
@@ -2127,7 +2138,7 @@ func (a *Account) SupportsOpenAIImageCapability(capability OpenAIImagesCapabilit
 	if a == nil {
 		return false
 	}
-	if !a.IsOpenAI() {
+	if !a.IsOpenAI() || a.IsChatGPTSubscription() {
 		return false
 	}
 	switch capability {
@@ -2192,7 +2203,7 @@ func (a *Account) GetOpenAIOrganizationID() string {
 }
 
 func (a *Account) GetOpenAITokenExpiresAt() *time.Time {
-	if !a.IsOpenAIOAuth() {
+	if !a.IsOpenAIOAuth() && !a.IsChatGPTSubscription() {
 		return nil
 	}
 	return a.GetCredentialAsTime("expires_at")
@@ -2245,7 +2256,7 @@ func (a *Account) IsOveragesEnabled() bool {
 // 兼容字段：accounts.extra.openai_oauth_passthrough（历史 OAuth 开关）。
 // 字段缺失或类型不正确时，按 false（关闭）处理。
 func (a *Account) IsOpenAIPassthroughEnabled() bool {
-	if a == nil || !a.IsOpenAI() || a.Extra == nil {
+	if a == nil || !a.IsOpenAI() || a.IsChatGPTSubscription() || a.Extra == nil {
 		return false
 	}
 	if enabled, ok := a.Extra["openai_passthrough"].(bool); ok {

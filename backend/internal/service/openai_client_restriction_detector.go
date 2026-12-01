@@ -45,6 +45,9 @@ func codexRestrictionRequestFromContext(ctx context.Context) (CodexRestrictionRe
 }
 
 func (s *OpenAIGatewayService) codexAccountAllowedForScheduling(ctx context.Context, account *Account) (bool, string) {
+	if account.IsChatGPTSubscription() && s.cfg != nil && !s.cfg.ChatGPTSubscription.Enabled {
+		return false, "chatgpt_subscription_disabled"
+	}
 	return codexAccountAllowedForSchedulingWithCache(ctx, account, s.accountRepo, s.settingService, s.codexClientCache, s.getCodexClientRestrictionDetector())
 }
 

@@ -274,6 +274,15 @@ func (h *OpenAIOAuthHandler) RefreshAccountToken(c *gin.Context) {
 		response.BadRequest(c, "Cannot refresh non-OAuth account credentials")
 		return
 	}
+	if account.IsChatGPTSubscription() {
+		updated, err := h.openaiOAuthService.RefreshStoredChatGPTSubscription(c.Request.Context(), account)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		response.Success(c, dto.AccountFromService(updated))
+		return
+	}
 
 	// spark 影子账号凭据透传母账号、自身恒空,刷新无意义;在调用上游前早拒,避免先打上游
 	// 再被凭据写守卫拦下的无谓副作用(外审第6轮)。

@@ -11,6 +11,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
@@ -119,9 +120,19 @@ func ProvideOpenAIOAuthService(
 	proxyRepo ProxyRepository,
 	oauthClient OpenAIOAuthClient,
 	privacyClientFactory PrivacyClientFactory,
+	cfg *config.Config,
+	redisClient *redis.Client,
+	refreshAPI *OAuthRefreshAPI,
+	buildInfo BuildInfo,
 ) *OpenAIOAuthService {
 	svc := NewOpenAIOAuthService(proxyRepo, oauthClient)
 	svc.SetPrivacyClientFactory(privacyClientFactory)
+	if cfg != nil && cfg.ChatGPTSubscription.Enabled && redisClient != nil && refreshAPI != nil && refreshAPI.lockDB != nil {
+		svc.subscription = &chatGPTSubscriptionOAuth{
+			store:  openai.NewChatGPTSubscriptionSessionStore(redisClient),
+			client: openai.NewChatGPTSubscriptionClient(buildInfo.Version), refreshAPI: refreshAPI,
+		}
+	}
 	return svc
 }
 
