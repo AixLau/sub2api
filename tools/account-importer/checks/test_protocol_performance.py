@@ -33,6 +33,22 @@ class ProtocolPerformanceTests(unittest.TestCase):
             self.assertEqual(_ensure_sdk_file(session, 10000), sdk)
             session.get.assert_not_called()
 
+    def test_sentinel_reports_challenge_status_without_raw_error_contents(self):
+        _load_upstream(DEFAULT_SOURCE_DIR)
+        from platforms.chatgpt.protocol import sentinel_quickjs as sentinel
+
+        for message, status in (("/sentinel/req HTTP 503", "503"), ("private-token", "None")):
+            with self.subTest(status=status), patch.object(
+                sentinel, "_ensure_sdk_file", return_value=Path("fixture-sdk.js")
+            ), patch.object(
+                sentinel, "_run_quickjs_action", return_value={"request_p": "fixture-proof"}
+            ), patch.object(
+                sentinel, "_fetch_sentinel_challenge", side_effect=RuntimeError(message)
+            ), self.assertLogs("account_import.timing", level="WARNING") as captured:
+                self.assertIsNone(sentinel.get_sentinel_token_via_quickjs(Mock(), "fixture-device"))
+                self.assertIn(f"stage=challenge reason=RuntimeError http={status}", captured.output[0])
+                self.assertNotIn("private-token", captured.output[0])
+
     def test_sentinel_deadlines_clear_on_success_rejection_and_timeout(self):
         source = (DEFAULT_SOURCE_DIR / 'platforms/chatgpt/protocol/openai_sentinel_quickjs.js').read_text()
         helper = source[source.index('async function withTimeout('):source.index('// ─── Main')]
