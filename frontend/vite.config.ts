@@ -92,17 +92,20 @@ function replaceMetaContent(html: string, attribute: 'name' | 'property', key: s
 // 与 src/seo/publicPages.ts 的导出保持一致；不直接 import 类型，避免把 src 拉进 tsconfig.node 项目。
 type SeoPagesModule = {
   SEO_SITE_URL: string
-  SEO_FALLBACK_STYLE: string
   seoPages: Record<
     string,
     {
       title: string
       description: string
       robots: string
-      body?: () => string
+      prerender?: boolean
       schema?: (siteUrl: string) => Record<string, unknown>
     }
   >
+}
+
+type SeoPrerenderModule = {
+  renderSeoRouteHtml: (routePath: string) => Promise<string | null>
 }
 
 function seoPrerender(outDir: string): Plugin {
@@ -114,11 +117,18 @@ function seoPrerender(outDir: string): Plugin {
         configFile: false,
         logLevel: 'error',
         appType: 'custom',
+        plugins: [vue()],
+        resolve: {
+          alias: {
+            '@': resolve(__dirname, 'src'),
+          },
+        },
         server: { middlewareMode: true, hmr: false },
         optimizeDeps: { noDiscovery: true, include: [] },
       })
       try {
         const seo = (await loader.ssrLoadModule(resolve(__dirname, 'src/seo/publicPages.ts'))) as SeoPagesModule
+        const prerender = (await loader.ssrLoadModule(resolve(__dirname, 'src/seo/prerender.ts'))) as SeoPrerenderModule
         const template = await readFile(resolve(outDir, 'index.html'), 'utf-8')
         const seoDir = resolve(outDir, '_seo')
         await mkdir(seoDir, { recursive: true })
@@ -143,9 +153,12 @@ function seoPrerender(outDir: string): Plugin {
             const json = JSON.stringify(schema).replace(/</g, '\\u003c')
             headExtra += `\n    <script type="application/ld+json" id="site-schema">${json}</script>`
           }
-          if (page.body) {
-            headExtra += `\n    <style>${seo.SEO_FALLBACK_STYLE}</style>`
-            html = html.replace('<div id="app"></div>', `<div id="app">${page.body()}</div>`)
+          if (page.prerender) {
+            const renderedHtml = await prerender.renderSeoRouteHtml(path)
+            if (!renderedHtml) {
+              throw new Error(`seoPrerender: failed to render HTML for route "${path}"`)
+            }
+            html = html.replace('<div id="app"></div>', `<div id="app">${renderedHtml}</div>`)
           }
           html = html.replace('</head>', `    ${headExtra}\n  </head>`)
 

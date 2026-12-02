@@ -73,5 +73,10 @@ describe('Vue public entry routes', () => {
     expect(routePaths).toContain('/services')
     expect(routePaths).toContain('/service-status')
     expect(routePaths).toContain('/faq')
+
+    const homeRoute = router.getRoutes().find((route) => route.name === 'Home')
+    const homeAliasRoute = router.getRoutes().find((route) => route.path === '/home')
+    expect(homeRoute?.path).toBe('/')
+    expect(homeAliasRoute?.redirect).toBe('/')
   })
 })

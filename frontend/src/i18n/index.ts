@@ -17,6 +17,10 @@ function isLocaleCode(value: string): value is LocaleCode {
 }
 
 function getDefaultLocale(): LocaleCode {
+  if (typeof window === 'undefined') {
+    return DEFAULT_LOCALE
+  }
+
   const saved = localStorage.getItem(LOCALE_KEY)
   if (saved && isLocaleCode(saved)) {
     return saved

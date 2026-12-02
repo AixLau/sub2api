@@ -29,6 +29,13 @@ interface CachedPublicBrand {
 }
 
 function readInitialPublicBrand(): CachedPublicBrand {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return {
+      siteName: 'Sub2API',
+      siteLogo: ''
+    }
+  }
+
   const injectedName = window.__APP_CONFIG__?.site_name?.trim()
   if (injectedName) {
     return {
