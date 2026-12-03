@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "local.sub2api.openai-bps-local",
   "name": "Sub2API BPS Transport",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "基于 CPR BPS v0.2.5：把已绑定 OpenAI OAuth 账号的 Responses 请求经 WebSocket（或 SSE）转发到 Basis Points 上游。",
   "author": "Sub2API",
   "requires": {

@@ -29,7 +29,7 @@ import (
 
 const (
 	PluginID      = "local.sub2api.openai-bps-local"
-	PluginVersion = "0.2.6"
+	PluginVersion = "0.2.7"
 	Capability    = "openai.oauth.outbound_transport.v1"
 
 	chunkSize       = 32 * 1024

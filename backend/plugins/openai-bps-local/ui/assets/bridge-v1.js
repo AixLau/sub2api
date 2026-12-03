@@ -11,7 +11,7 @@
       var timer = setTimeout(function () {
         pending.delete(requestId);
         reject(new Error("宿主响应超时"));
-      }, 30000);
+      }, type === "plugin.bps.warmup.run" ? 185000 : 30000);
       pending.set(requestId, { resolve: resolve, reject: reject, timer: timer, type: type });
       parent.postMessage(Object.assign({
         source: "sub2api-plugin-ui",
@@ -28,8 +28,11 @@
     if (!item || event.data.type !== item.type + ".result") return;
     pending.delete(event.data.request_id);
     clearTimeout(item.timer);
-    if (event.data.ok === false) item.reject(new Error(event.data.message || (event.data.result && event.data.result.message) || "宿主请求失败"));
-    else item.resolve(event.data);
+    if (event.data.ok === false) {
+      var error = new Error(event.data.error || event.data.message || (event.data.result && event.data.result.message) || "宿主请求失败");
+      error.cancelled = event.data.cancelled === true;
+      item.reject(error);
+    } else item.resolve(event.data);
   }
   window.addEventListener("message", onMessage);
 

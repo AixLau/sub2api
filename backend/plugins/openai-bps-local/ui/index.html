@@ -63,6 +63,24 @@
         </div>
       </form>
 
+      <section aria-labelledby="warmup-title">
+        <h2 id="warmup-title">账号预热</h2>
+        <button id="warmup-refresh" class="secondary" type="button">加载已绑定账号</button>
+        <fieldset id="warmup-options" hidden>
+          <legend>选择预热账号</legend>
+          <div id="warmup-accounts"></div>
+          <div class="grid">
+            <label><span>模型 ID</span><input id="warmup-model" value="gpt-6.2-astra" list="warmup-models" maxlength="128" /></label>
+            <datalist id="warmup-models"><option value="gpt-6.2-astra"></option><option value="gpt-6.2-sol"></option></datalist>
+            <label><span>每账号请求数</span><input id="warmup-count" type="number" min="1" max="100" value="1" /></label>
+          </div>
+        </fieldset>
+        <p id="warmup-estimate"></p>
+        <button type="button" id="warmup-start" disabled>开始预热</button>
+        <button type="button" id="warmup-stop" class="secondary" hidden>停止后续请求</button>
+        <p id="warmup-message" role="status"></p>
+        <ul id="warmup-progress" aria-live="polite"></ul>
+      </section>
       <section class="status">
         <strong>运行状态</strong>
         <span id="status">加载中…</span>
@@ -70,6 +88,7 @@
       <p id="status-detail" aria-live="polite"></p>
     </main>
     <script src="assets/bridge-v1.js"></script>
+    <script src="assets/warmup.js"></script>
     <script src="assets/app.js"></script>
   </body>
 </html>

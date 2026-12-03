@@ -45,6 +45,8 @@ UI 到宿主：
 | `config.save` | `config` 对象 | 规范化后的 `config` |
 | `config.test` | 无 | `result` |
 | `plugin.status` | 无 | `result`（`Health`：`{healthy, message, status_json}`） |
+| `plugin.bps.warmup.accounts` | 无 | `accounts`，BPS 插件已绑定账号的 ID、名称和可调度状态 |
+| `plugin.bps.warmup.run` | `account_id`、`model` | `result.completed`，一次显式 low 档预热请求的完成状态，使用管理员二次验证 |
 | `plugin.bps403.clear` | 无 | `result`（`{cleared}`） |
 | `ui.resize` | `height` | 无响应 |
 | `ui.notify` | `level`、`message` | 无响应 |
