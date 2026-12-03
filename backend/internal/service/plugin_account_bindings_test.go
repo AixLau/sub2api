@@ -41,7 +41,7 @@ func (r *accountBindingsRepository) UpdateBindingsAndState(_ context.Context, id
 	if r.saveErr != nil {
 		return r.saveErr
 	}
-	if id != r.installation.ID || expectedState != r.installation.State || expectedSHA != r.installation.BinarySHA256 {
+	if id != r.installation.ID || (expectedState != "" && expectedState != r.installation.State) || expectedSHA != r.installation.BinarySHA256 {
 		return ErrPluginStateChanged
 	}
 	r.installation.Bindings = clonePluginBindings(bindings)
