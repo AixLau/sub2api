@@ -15,6 +15,7 @@ import (
 )
 
 type clientIdentitySnapshot struct {
+	keyIDs  []string
 	start   *pluginv1.ForwardRequestStart
 	headers http.Header
 }
@@ -34,7 +35,7 @@ func (p *clientIdentityProbe) Forward(stream pluginv1.TransportPlugin_ForwardSer
 	if err != nil {
 		return err
 	}
-	p.seen <- clientIdentitySnapshot{start: first.GetStart(), headers: headers}
+	p.seen <- clientIdentitySnapshot{start: first.GetStart(), headers: headers, keyIDs: md.Get(pluginv1.ClientKeyIDMetadataKey)}
 	for {
 		frame, err := stream.Recv()
 		if err != nil {
@@ -57,14 +58,18 @@ func TestPluginRuntimeAccountClientHeadersUseSelectedAccount(t *testing.T) {
 	client := dispenseTransportClient(t, probe)
 	runtime := &pluginRuntime{api: client.TransportPluginClient, done: make(chan struct{})}
 	// Incoming context metadata cannot replace the host's selected account.
-	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs(pluginv1.AccountClientHeadersMetadataKey, "forged-snapshot"))
+	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs(pluginv1.AccountClientHeadersMetadataKey, "forged-snapshot", pluginv1.ClientKeyIDMetadataKey, "999"))
 	for i, accountID := range []int64{7, 9, 7} {
 		ua := fmt.Sprintf("captured-browser/%d", i)
 		account := &Account{ID: accountID, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Credentials: map[string]any{
 			"access_token": "not-forwarded-raw", "refresh_token": "never-forwarded",
 			"captured_headers": map[string]any{"User-Agent": ua, "Authorization": "stale-token", "Cookie": "cookie"},
 		}}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://chatgpt.com/backend-api/codex/responses", http.NoBody)
+		reqCtx := ctx
+		if i > 0 {
+			reqCtx = WithHeaderOverrideRequestScope(ctx, 1, int64(i), nil)
+		}
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, "https://chatgpt.com/backend-api/codex/responses", http.NoBody)
 		require.NoError(t, err)
 		req.Header.Set("Authorization", fmt.Sprintf("Bearer authorized-%d", i))
 		req.Header.Set("User-Agent", "native-codex")
@@ -75,6 +80,11 @@ func TestPluginRuntimeAccountClientHeadersUseSelectedAccount(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, resp.Body.Close())
 		snapshot := <-probe.seen
+		if i == 0 {
+			require.Empty(t, snapshot.keyIDs)
+		} else {
+			require.Equal(t, []string{fmt.Sprint(i)}, snapshot.keyIDs)
+		}
 		require.Equal(t, accountID, snapshot.start.AccountId)
 		require.Equal(t, http.Header{"User-Agent": {ua}}, snapshot.headers)
 		require.Equal(t, req.Header.Get("Authorization"), snapshot.start.Headers["Authorization"].Values[0])
