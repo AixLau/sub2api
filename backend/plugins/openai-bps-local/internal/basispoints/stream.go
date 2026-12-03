@@ -12,6 +12,27 @@ import (
 
 type protocolError struct{ error }
 
+// InitialFailure contains only a bounded machine-readable code from the first data event.
+type InitialFailure struct{ Code string }
+
+func (e *InitialFailure) Error() string { return "BPS generation failed before the first output" }
+
+func initialFailure(kind string, payload object) *InitialFailure {
+	detail, _ := payload["error"].(object)
+	if kind == "response.failed" {
+		response, _ := payload["response"].(object)
+		detail, _ = response["error"].(object)
+	}
+	code := text(detail["code"])
+	if code == "" {
+		code = text(payload["code"])
+	}
+	if code == "" || len(code) > 64 || strings.Trim(code, "abcdefghijklmnopqrstuvwxyz0123456789_") != "" {
+		code = "basispoints_generation_failed"
+	}
+	return &InitialFailure{Code: code}
+}
+
 type streamBody struct {
 	*io.PipeReader
 	upstream io.ReadCloser
@@ -116,17 +137,30 @@ func (b *Bridge) transformEvents(reader io.Reader, emit func(string, object) err
 		}
 		return emit("response.output_item.done", object{"output_index": index, "item": item})
 	}
+	first := true
 	process := func(event string, data []byte) error {
 		if string(data) == "[DONE]" {
 			return nil
 		}
 		var payload object
 		if decode(data, &payload) != nil || payload == nil {
+			if first {
+				return &InitialFailure{Code: "basispoints_invalid_first_event"}
+			}
 			return fmt.Errorf("invalid Basispoints SSE event")
 		}
 		kind := text(payload["type"])
 		if kind == "" {
 			kind = event
+		}
+		if first {
+			if kind == "response.failed" || kind == "error" {
+				return initialFailure(kind, payload)
+			}
+			if kind == "" {
+				return &InitialFailure{Code: "basispoints_invalid_first_event"}
+			}
+			first = false
 		}
 		if b.structured != nil && kind == "response.completed" {
 			if response, ok := payload["response"].(object); !ok || response == nil {
@@ -225,6 +259,10 @@ func (b *Bridge) transformEvents(reader io.Reader, emit func(string, object) err
 			return io.EOF
 		}
 		if err := process(event, data); err != nil {
+			var initial *InitialFailure
+			if errors.As(err, &initial) {
+				return err
+			}
 			return protocolError{err}
 		}
 		if terminal {
@@ -233,6 +271,13 @@ func (b *Bridge) transformEvents(reader io.Reader, emit func(string, object) err
 		return nil
 	})
 	if err != nil && !errors.Is(err, io.EOF) {
+		if first {
+			var initial *InitialFailure
+			if errors.As(err, &initial) {
+				return initial
+			}
+			return &InitialFailure{Code: "basispoints_invalid_first_event"}
+		}
 		var invalid protocolError
 		if errors.Is(err, io.ErrClosedPipe) || !errors.As(err, &invalid) {
 			return err

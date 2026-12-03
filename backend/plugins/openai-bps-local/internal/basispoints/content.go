@@ -33,8 +33,8 @@ func normalizeContent(source object) error {
 				if detail, exists := part["detail"]; exists {
 					result["detail"] = detail
 				}
-				if fileID, exists := part["file_id"]; exists {
-					result["file_id"] = fileID
+				if _, exists := part["file_id"]; exists {
+					return fmt.Errorf("client-supplied BPS attachment IDs are unsupported; provide image data or an HTTPS URL")
 				}
 				switch kind {
 				case "image_url", "input_image":
@@ -67,7 +67,7 @@ func normalizeContent(source object) error {
 					}
 				}
 				if text(result["image_url"]) == "" {
-					return fmt.Errorf("basispoints image requires image_url; file IDs are unsupported")
+					return fmt.Errorf("basispoints image requires image_url")
 				}
 				parts[i] = result
 			}

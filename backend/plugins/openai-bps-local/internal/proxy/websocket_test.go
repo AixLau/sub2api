@@ -192,7 +192,7 @@ func TestWebSocketFailuresAreTerminalAndNotRetried(t *testing.T) {
 			})
 			s := wsBridge(t, up, func(c *Config) { c.WSIdleTimeout = 100 * time.Millisecond })
 			rec := postResponses(t, s.Handler(), basicBody())
-			if !strings.Contains(rec.Body.String(), tc.code) || !strings.Contains(rec.Body.String(), "event: response.failed") {
+			if !strings.Contains(rec.Body.String(), tc.code) || rec.Code != http.StatusBadGateway || rec.Header().Get("Content-Type") != "application/json" {
 				t.Fatalf("missing terminal failure: %s", rec.Body.String())
 			}
 			if calls.Load() != 1 {
