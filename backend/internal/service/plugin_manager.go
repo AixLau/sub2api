@@ -71,6 +71,7 @@ type PluginManager struct {
 	mu                 sync.Mutex
 	runtimes           map[int64]*pluginRuntime
 	hookRuntimes       map[int64]*pluginRuntime
+	retiring           map[*pluginRuntime]chan struct{} // indexed by process generation, not installation ID
 	localInstallations map[int64]*PluginInstallation
 	started            bool
 	reconcileCancel    context.CancelFunc
@@ -150,6 +151,11 @@ func (m *PluginManager) Stop() {
 	for _, runtime := range m.hookRuntimes {
 		runtimes = append(runtimes, runtime)
 	}
+	for rt, takeover := range m.retiring {
+		close(takeover)
+		runtimes = append(runtimes, rt)
+	}
+	m.retiring = nil
 	m.runtimes = make(map[int64]*pluginRuntime)
 	m.hookRuntimes = make(map[int64]*pluginRuntime)
 	m.route.Store(nil)
@@ -339,10 +345,7 @@ func (m *PluginManager) reconcileOnce(ctx context.Context) error {
 				return fmt.Errorf("恢复超时插件状态: %w", err)
 			}
 		}
-		runtimes := m.detachAllRuntimes()
-		for _, runtime := range runtimes {
-			runtime.drain(10 * time.Second)
-		}
+		m.detachRoute(nil)
 		return nil
 	}
 
@@ -418,22 +421,15 @@ func (m *PluginManager) reconcileOnce(ctx context.Context) error {
 	}
 
 	m.mu.Lock()
-	stale := make([]*pluginRuntime, 0, len(m.runtimes))
-	for id, candidate := range m.runtimes {
-		if candidate != runtime {
-			candidate.draining.Store(true)
-			stale = append(stale, candidate)
+	m.route.Store(&pluginRoute{pluginID: enabled.ID, runtime: runtime, accountIDs: pluginAccountIDSet(accountIDs)})
+	for id, previous := range m.runtimes {
+		if previous != runtime {
+			m.retireLocked(previous)
 		}
-		if id != enabled.ID {
-			delete(m.runtimes, id)
-		}
+		delete(m.runtimes, id)
 	}
 	m.runtimes[enabled.ID] = runtime
-	m.route.Store(&pluginRoute{pluginID: enabled.ID, runtime: runtime, accountIDs: pluginAccountIDSet(accountIDs)})
 	m.mu.Unlock()
-	for _, candidate := range stale {
-		candidate.drain(10 * time.Second)
-	}
 	return nil
 }
 
@@ -452,33 +448,43 @@ func (m *PluginManager) startingStateExpired(installation *PluginInstallation) b
 	return time.Since(installation.UpdatedAt) > recoveryDelay
 }
 
-func (m *PluginManager) detachAllRuntimes() []*pluginRuntime {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	runtimes := make([]*pluginRuntime, 0, len(m.runtimes))
-	for id, runtime := range m.runtimes {
-		runtime.draining.Store(true)
-		runtimes = append(runtimes, runtime)
-		delete(m.runtimes, id)
+// retireLocked is called after publishing the new route. The retired process
+// owns its outstanding RPCs and response bodies until their last reference is
+// released. Stop takes over any remaining processes during host shutdown.
+func (m *PluginManager) retireLocked(rt *pluginRuntime) {
+	if rt == nil || rt.draining.Load() {
+		return
 	}
-	m.route.Store(nil)
-	return runtimes
+	rt.startDraining()
+	if m.retiring == nil {
+		m.retiring = make(map[*pluginRuntime]chan struct{})
+	}
+	takeover := make(chan struct{})
+	m.retiring[rt] = takeover
+	go func() {
+		select {
+		case <-rt.done:
+			rt.kill()
+		case <-takeover:
+			return
+		}
+		m.mu.Lock()
+		delete(m.retiring, rt)
+		m.mu.Unlock()
+	}()
 }
 
 func (m *PluginManager) publishUnavailableRoute(pluginID int64, accountIDs []int64, allAccounts bool, message string) {
+	m.detachRoute(&pluginRoute{pluginID: pluginID, accountIDs: pluginAccountIDSet(accountIDs), allAccounts: allAccounts, unavailable: message})
+}
+
+func (m *PluginManager) detachRoute(replacement *pluginRoute) {
 	m.mu.Lock()
-	stale := make([]*pluginRuntime, 0, len(m.runtimes))
-	for id, runtime := range m.runtimes {
-		runtime.draining.Store(true)
-		stale = append(stale, runtime)
+	defer m.mu.Unlock()
+	m.route.Store(replacement)
+	for id, rt := range m.runtimes {
+		m.retireLocked(rt)
 		delete(m.runtimes, id)
-	}
-	m.route.Store(&pluginRoute{
-		pluginID: pluginID, accountIDs: pluginAccountIDSet(accountIDs), allAccounts: allAccounts, unavailable: message,
-	})
-	m.mu.Unlock()
-	for _, runtime := range stale {
-		runtime.drain(10 * time.Second)
 	}
 }
 
@@ -743,15 +749,9 @@ func (m *PluginManager) Disable(ctx context.Context, id int64) (*PluginInstallat
 		m.mu.Unlock()
 		return nil, err
 	}
-	runtime := m.removeRuntimeLocked(id)
-	hookRuntime := m.removeHookRuntimeLocked(id)
+	m.removeRuntimeLocked(id)
+	m.removeHookRuntimeLocked(id)
 	m.mu.Unlock()
-	if runtime != nil {
-		runtime.drain(10 * time.Second)
-	}
-	if hookRuntime != nil && hookRuntime != runtime {
-		hookRuntime.drain(10 * time.Second)
-	}
 	return m.Get(ctx, id)
 }
 
@@ -772,17 +772,11 @@ func (m *PluginManager) Delete(ctx context.Context, id int64) error {
 		m.mu.Unlock()
 		return err
 	}
-	runtime := m.removeRuntimeLocked(id)
-	hookRuntime := m.removeHookRuntimeLocked(id)
+	m.removeRuntimeLocked(id)
+	m.removeHookRuntimeLocked(id)
 	local := m.localInstallations[id]
 	delete(m.localInstallations, id)
 	m.mu.Unlock()
-	if runtime != nil {
-		runtime.drain(10 * time.Second)
-	}
-	if hookRuntime != nil && hookRuntime != runtime {
-		hookRuntime.drain(10 * time.Second)
-	}
 	cleanupErr := m.cleanupInstallationFiles(installation)
 	if local != nil && (local.InstallPath != installation.InstallPath || local.ArtifactPath != installation.ArtifactPath) {
 		cleanupErr = errors.Join(cleanupErr, m.cleanupInstallationFiles(local))
@@ -1088,29 +1082,37 @@ func (m *PluginManager) RoundTripOpenAIOAuth(ctx context.Context, request *http.
 	if m == nil {
 		return nil, false, nil
 	}
-	route := m.route.Load()
-	if !route.matchesAccount(account) {
-		return nil, false, nil
-	}
-	if route.runtime == nil {
-		return nil, true, fmt.Errorf("OpenAI OAuth 插件不可用: %s", route.unavailable)
+	var route *pluginRoute
+	for {
+		route = m.route.Load()
+		if !route.matchesAccount(account) {
+			return nil, false, nil
+		}
+		if route.runtime == nil {
+			return nil, true, fmt.Errorf("OpenAI OAuth 插件不可用: %s", route.unavailable)
+		}
+		if route.runtime.beginRequest() {
+			break
+		}
+		// No RPC has been sent. A concurrent cutover may already have
+		// published a different runtime (or removed this account's route).
+		if route == m.route.Load() {
+			return nil, true, errors.New("OpenAI OAuth 插件正在停止")
+		}
 	}
 	if route.runtime.client.Exited() {
+		route.runtime.finishRequest()
 		runtimeErr := errors.New("OpenAI OAuth 插件进程已退出")
-		if stateErr := m.markRuntimeUnavailable(route, runtimeErr.Error()); stateErr != nil {
-			return nil, true, errors.Join(runtimeErr, stateErr)
-		}
-		return nil, true, runtimeErr
+		return nil, true, errors.Join(runtimeErr, m.markRuntimeUnavailable(route, runtimeErr.Error()))
 	}
 	if m.cfg == nil {
+		route.runtime.finishRequest()
 		return nil, true, errors.New("插件转发缺少宿主网关配置")
 	}
 	ctx, err := pluginv1.WithRequestBodyLimit(ctx, m.cfg.Gateway.MaxBodySize)
 	if err != nil {
+		route.runtime.finishRequest()
 		return nil, true, err
-	}
-	if !route.runtime.beginRequest() {
-		return nil, true, errors.New("OpenAI OAuth 插件正在停止")
 	}
 	response, err := route.runtime.roundTrip(ctx, request, proxyURL, account)
 	if err != nil {
@@ -1167,9 +1169,7 @@ func (m *PluginManager) markRuntimeUnavailable(failedRoute *pluginRoute, message
 		m.mu.Unlock()
 		return nil
 	}
-	if failedRoute.runtime != nil {
-		failedRoute.runtime.kill()
-	}
+
 	delete(m.runtimes, failedRoute.pluginID)
 	m.route.Store(&pluginRoute{
 		pluginID:    failedRoute.pluginID,
@@ -1177,6 +1177,7 @@ func (m *PluginManager) markRuntimeUnavailable(failedRoute *pluginRoute, message
 		allAccounts: failedRoute.allAccounts,
 		unavailable: message,
 	})
+	m.retireLocked(failedRoute.runtime)
 	m.mu.Unlock()
 	return nil
 }
@@ -1200,15 +1201,16 @@ func (m *PluginManager) prepareRuntime(ctx context.Context, installation *Plugin
 }
 
 func (m *PluginManager) publishRuntimeLocked(installation *PluginInstallation, runtime *pluginRuntime) {
-	if old := m.runtimes[installation.ID]; old != nil {
-		old.kill()
-	}
+	old := m.runtimes[installation.ID]
 	m.runtimes[installation.ID] = runtime
 	m.route.Store(&pluginRoute{
 		pluginID:   installation.ID,
 		runtime:    runtime,
 		accountIDs: pluginAccountIDSet(bindingAccountIDs(installation.Bindings)),
 	})
+	if old != runtime {
+		m.retireLocked(old)
+	}
 }
 
 func (m *PluginManager) newRuntime(ctx context.Context, installation *PluginInstallation) (*pluginRuntime, error) {
@@ -1293,13 +1295,13 @@ func enabledPluginBindingAccountIDs(bindings []PluginBinding) []int64 {
 	return ids
 }
 
-func (m *PluginManager) removeRuntimeLocked(id int64) *pluginRuntime {
+func (m *PluginManager) removeRuntimeLocked(id int64) {
 	runtime := m.runtimes[id]
 	delete(m.runtimes, id)
 	if route := m.route.Load(); route != nil && route.pluginID == id {
 		m.route.Store(nil)
 	}
-	return runtime
+	m.retireLocked(runtime)
 }
 
 func (m *PluginManager) decryptConfig(installation *PluginInstallation) (json.RawMessage, error) {

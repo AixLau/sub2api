@@ -83,19 +83,16 @@ func hookBindingAccountIDs(bindings []PluginBinding) []int64 {
 }
 
 func (m *PluginManager) publishUnavailableHookRoute(pluginID int64, accountIDs []int64, allAccounts bool, message string) {
+	m.detachHookRoute(&pluginHookRoute{pluginID: pluginID, accountIDs: pluginAccountIDSet(accountIDs), allAccounts: allAccounts, unavailable: message})
+}
+
+func (m *PluginManager) detachHookRoute(replacement *pluginHookRoute) {
 	m.mu.Lock()
-	stale := make([]*pluginRuntime, 0, len(m.hookRuntimes))
-	for id, runtime := range m.hookRuntimes {
-		runtime.draining.Store(true)
-		stale = append(stale, runtime)
+	defer m.mu.Unlock()
+	m.hookRoute.Store(replacement)
+	for id, rt := range m.hookRuntimes {
+		m.retireLocked(rt)
 		delete(m.hookRuntimes, id)
-	}
-	m.hookRoute.Store(&pluginHookRoute{
-		pluginID: pluginID, accountIDs: pluginAccountIDSet(accountIDs), allAccounts: allAccounts, unavailable: message,
-	})
-	m.mu.Unlock()
-	for _, runtime := range stale {
-		runtime.drain(10 * time.Second)
 	}
 }
 
@@ -103,23 +100,24 @@ func (m *PluginManager) publishHookRuntimeLocked(installation *PluginInstallatio
 	if m.hookRuntimes == nil {
 		m.hookRuntimes = make(map[int64]*pluginRuntime)
 	}
-	if old := m.hookRuntimes[installation.ID]; old != nil && old != runtime {
-		old.draining.Store(true)
-	}
+	old := m.hookRuntimes[installation.ID]
 	m.hookRuntimes[installation.ID] = runtime
 	m.hookRoute.Store(&pluginHookRoute{
 		pluginID: installation.ID, runtime: runtime,
 		accountIDs: pluginAccountIDSet(hookBindingAccountIDs(installation.Bindings)),
 	})
+	if old != runtime {
+		m.retireLocked(old)
+	}
 }
 
-func (m *PluginManager) removeHookRuntimeLocked(id int64) *pluginRuntime {
+func (m *PluginManager) removeHookRuntimeLocked(id int64) {
 	runtime := m.hookRuntimes[id]
 	delete(m.hookRuntimes, id)
 	if route := m.hookRoute.Load(); route != nil && route.pluginID == id {
 		m.hookRoute.Store(nil)
 	}
-	return runtime
+	m.retireLocked(runtime)
 }
 
 func (m *PluginManager) updateHookRouteAccounts(pluginID int64, accountIDs []int64) {
@@ -154,18 +152,7 @@ func (m *PluginManager) reconcileHookRoutes(ctx context.Context, installations [
 		enabled = installation
 	}
 	if enabled == nil {
-		m.mu.Lock()
-		stale := make([]*pluginRuntime, 0, len(m.hookRuntimes))
-		for id, runtime := range m.hookRuntimes {
-			runtime.draining.Store(true)
-			stale = append(stale, runtime)
-			delete(m.hookRuntimes, id)
-		}
-		m.hookRoute.Store(nil)
-		m.mu.Unlock()
-		for _, runtime := range stale {
-			runtime.drain(10 * time.Second)
-		}
+		m.detachHookRoute(nil)
 		return nil
 	}
 
@@ -224,13 +211,8 @@ func (m *PluginManager) reconcileHookRoutes(ctx context.Context, installations [
 		return err
 	}
 	m.mu.Lock()
-	stale := m.hookRuntimes[enabled.ID]
-	m.hookRuntimes[enabled.ID] = runtime
-	m.hookRoute.Store(&pluginHookRoute{pluginID: enabled.ID, runtime: runtime, accountIDs: pluginAccountIDSet(accountIDs)})
+	m.publishHookRuntimeLocked(latest, runtime)
 	m.mu.Unlock()
-	if stale != nil && stale != runtime {
-		stale.drain(10 * time.Second)
-	}
 	return nil
 }
 
@@ -245,11 +227,24 @@ func (m *PluginManager) PrepareOpenAIOutbound(ctx context.Context, request *http
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	route := m.hookRoute.Load()
-	if !route.matchesAccount(account) {
-		return false, nil
+	var route *pluginHookRoute
+	for {
+		route = m.hookRoute.Load()
+		if !route.matchesAccount(account) {
+			return false, nil
+		}
+		if route.runtime == nil || route.runtime.client == nil {
+			return false, errors.New("OpenAI Codex ticket 插件不可用")
+		}
+		if route.runtime.beginRequest() {
+			break
+		}
+		if route == m.hookRoute.Load() {
+			return false, errors.New("OpenAI Codex ticket 插件正在停止")
+		}
 	}
-	if route.runtime == nil || route.runtime.client == nil || route.runtime.client.Exited() {
+	defer route.runtime.finishRequest()
+	if route.runtime.client.Exited() {
 		return false, errors.New("OpenAI Codex ticket 插件不可用")
 	}
 	requestID, _ := ctx.Value(ctxkey.RequestID).(string)
@@ -271,11 +266,7 @@ func (m *PluginManager) PrepareOpenAIOutbound(ctx context.Context, request *http
 		Platform: account.Platform, AccountType: account.Type, ContentLength: request.ContentLength,
 		HasBody: request.Body != nil && request.Body != http.NoBody,
 	}
-	if !route.runtime.beginRequest() {
-		return false, errors.New("OpenAI Codex ticket 插件正在停止")
-	}
 	response, callErr := route.runtime.api.PrepareOutbound(ctx, prepared)
-	route.runtime.finishRequest()
 	if callErr != nil {
 		if status.Code(callErr) == codes.Unimplemented {
 			return false, nil

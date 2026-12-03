@@ -36,6 +36,7 @@ type pluginRuntime struct {
 	draining     atomic.Bool
 	done         chan struct{}
 	doneOnce     sync.Once
+	killOnce     sync.Once
 }
 
 func startPluginRuntime(ctx context.Context, installation *PluginInstallation, startTimeout time.Duration, socketDir string, hostServices pluginv1.HostServiceServer) (*pluginRuntime, error) {
@@ -261,14 +262,16 @@ func (r *pluginRuntime) finishRequest() {
 	}
 }
 
-func (r *pluginRuntime) drain(timeout time.Duration) {
-	if r == nil {
-		return
-	}
+func (r *pluginRuntime) startDraining() {
 	r.draining.Store(true)
 	if r.inFlight.Load() == 0 {
 		r.doneOnce.Do(func() { close(r.done) })
 	}
+}
+
+// Only host shutdown imposes a deadline on already accepted requests.
+func (r *pluginRuntime) drain(timeout time.Duration) {
+	r.startDraining()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
@@ -280,7 +283,7 @@ func (r *pluginRuntime) drain(timeout time.Duration) {
 
 func (r *pluginRuntime) kill() {
 	if r != nil && r.client != nil {
-		r.client.Kill()
+		r.killOnce.Do(r.client.Kill)
 	}
 }
 
@@ -378,9 +381,12 @@ func (r *pluginRuntime) roundTrip(ctx context.Context, request *http.Request, pr
 	body := &pluginResponseBody{
 		reader: pipeReader,
 		cancel: cancel,
-		done:   r.finishRequest,
+		done:   sync.OnceFunc(r.finishRequest),
 	}
-	go receivePluginResponseBody(stream, pipeWriter, sendErr)
+	go func() {
+		defer body.done()
+		receivePluginResponseBody(stream, pipeWriter, sendErr)
+	}()
 	return &http.Response{
 		Status:        start.Status,
 		StatusCode:    int(start.StatusCode),
