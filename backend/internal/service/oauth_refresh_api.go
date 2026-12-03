@@ -135,16 +135,26 @@ func (api *OAuthRefreshAPI) SetLeaderLock(cache LeaderLockCache, db *sql.DB) {
 
 // acquireCrossInstanceLock 等待并获取指定账号的跨实例刷新锁。
 // 返回 false 表示等待超时或 ctx 结束，调用方不得执行刷新。
-func (api *OAuthRefreshAPI) acquireCrossInstanceLock(ctx context.Context, accountID int64) (func(), bool) {
+func (api *OAuthRefreshAPI) acquireCrossInstanceLock(ctx context.Context, accountID int64, dbOnly bool) (func(), bool) {
 	if api.lockCache == nil && api.lockDB == nil {
 		return func() {}, true
+	}
+	cache := api.lockCache
+	if dbOnly {
+		// A rotating subscription grant must use a single lock backend. Redis
+		// failure on just one replica must not let it fall back to a different
+		// lock while another replica still holds a Redis lock.
+		if api.lockDB == nil {
+			return nil, false
+		}
+		cache = nil
 	}
 	key := "oauth_refresh:account:" + strconv.FormatInt(accountID, 10)
 	owner := uuid.NewString()
 	timeout := time.NewTimer(oauthRefreshLockMaxWait)
 	defer timeout.Stop()
 	for {
-		if release, ok := tryAcquireSingletonLeaderLock(ctx, api.lockCache, api.lockDB, key, owner, oauthRefreshLockTTL); ok {
+		if release, ok := tryAcquireSingletonLeaderLock(ctx, cache, api.lockDB, key, owner, oauthRefreshLockTTL); ok {
 			return release, true
 		}
 		select {
@@ -228,7 +238,7 @@ func (api *OAuthRefreshAPI) RefreshIfNeeded(
 
 	// 0.6 其他平台的跨实例互斥（Grok OAuth 已在上面使用自己的刷新锁，此处跳过避免双重加锁）：对端正在刷新同一账号时等待其完成，之后的 DB 重读会拿到对端写入的新凭据。
 	if !account.IsGrokOAuth() {
-		releaseLock, locked := api.acquireCrossInstanceLock(ctx, account.ID)
+		releaseLock, locked := api.acquireCrossInstanceLock(ctx, account.ID, account.IsChatGPTSubscription())
 		if !locked {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, ctxErr
@@ -484,6 +494,7 @@ func persistOpenAIRefreshCredentials(parent context.Context, repo AccountReposit
 		}
 		if current.Platform != PlatformOpenAI || current.Type != AccountTypeOAuth ||
 			current.IsCredentialShadow() || current.IsOpenAIPersonalAccessToken() ||
+			current.IsChatGPTSubscription() != attempted.IsChatGPTSubscription() ||
 			current.GetCredential("refresh_token") != attempted.GetCredential("refresh_token") ||
 			current.GetCredential("access_token") != attempted.GetCredential("access_token") ||
 			current.GetCredentialAsInt64("_token_version") != attempted.GetCredentialAsInt64("_token_version") {

@@ -95,6 +95,9 @@ func (r *OpenAITokenRefresher) CanRefresh(account *Account) bool {
 	if account.IsCredentialShadow() {
 		return false
 	}
+	if account.IsChatGPTSubscription() {
+		return r.openaiOAuthService != nil && r.openaiOAuthService.ChatGPTSubscriptionEnabled()
+	}
 	return account.Platform == PlatformOpenAI && account.Type == AccountTypeOAuth
 }
 
@@ -107,9 +110,12 @@ func (r *OpenAITokenRefresher) NeedsRefresh(account *Account, refreshWindow time
 	if strings.TrimSpace(account.GetOpenAIRefreshToken()) == "" {
 		return false
 	}
+	if account.IsChatGPTSubscription() && !canRefreshChatGPTSubscriptionNow(account) {
+		return false
+	}
 	expiresAt := account.GetCredentialAsTime("expires_at")
 	if expiresAt == nil {
-		return account.IsRateLimited()
+		return account.IsChatGPTSubscription() || account.IsRateLimited()
 	}
 
 	return time.Until(*expiresAt) < refreshWindow
@@ -118,7 +124,13 @@ func (r *OpenAITokenRefresher) NeedsRefresh(account *Account, refreshWindow time
 // Refresh 执行token刷新
 // 保留原有credentials中的所有字段，只更新token相关字段
 func (r *OpenAITokenRefresher) Refresh(ctx context.Context, account *Account) (map[string]any, error) {
-	tokenInfo, err := r.openaiOAuthService.RefreshAccountToken(ctx, account)
+	var tokenInfo *OpenAITokenInfo
+	var err error
+	if account.IsChatGPTSubscription() {
+		tokenInfo, err = r.openaiOAuthService.refreshChatGPTSubscription(ctx, account)
+	} else {
+		tokenInfo, err = r.openaiOAuthService.RefreshAccountToken(ctx, account)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +138,9 @@ func (r *OpenAITokenRefresher) Refresh(ctx context.Context, account *Account) (m
 	// 使用服务提供的方法构建新凭证，并保留原有字段
 	newCredentials := r.openaiOAuthService.BuildAccountCredentials(tokenInfo)
 	newCredentials = MergeCredentials(account.Credentials, newCredentials)
+	if account.IsChatGPTSubscription() && tokenInfo.subscriptionRefreshAt == nil {
+		delete(newCredentials, chatGPTSubscriptionRefreshAtKey)
+	}
 	newCredentials = NormalizeOpenAIPersonalAccessTokenCredentials(account, tokenInfo, newCredentials)
 
 	return newCredentials, nil

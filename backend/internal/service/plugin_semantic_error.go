@@ -37,7 +37,11 @@ func isOpenAINonRetryableProtocolFailure(payload []byte) bool {
 	if code == "" {
 		code = gjson.GetBytes(payload, "error.code").String()
 	}
-	return isPluginSemanticErrorCode(code) || code == "invalid_encrypted_content"
+	switch code {
+	case "invalid_encrypted_content", "subscription_sharing_unsupported_capability", "subscription_sharing_route_not_supported":
+		return true
+	}
+	return isPluginSemanticErrorCode(code)
 }
 
 func pluginSemanticFailurePayload(responseID, model string, failure *PluginTransportError) []byte {

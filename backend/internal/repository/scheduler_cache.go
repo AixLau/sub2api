@@ -1522,11 +1522,6 @@ func schedulerMetaPlatformChanged(previous *redis.StatusCmd, platform string) bo
 	if err != nil {
 		return false
 	}
-	return schedulerMetaPlatformChangedValue(raw, platform)
-}
-
-// schedulerMetaPlatformChangedValue 是 schedulerMetaPlatformChanged 的载荷版本，供写前读取的旧精简记录复用。
-func schedulerMetaPlatformChangedValue(raw string, platform string) bool {
 	if !gjson.Valid(raw) {
 		return true
 	}
@@ -1621,33 +1616,34 @@ func (c *schedulerCache) mgetChunked(ctx context.Context, keys []string) ([]any,
 
 func buildSchedulerMetadataAccount(account service.Account) service.Account {
 	metadata := service.Account{
-		ID:                      account.ID,
-		Name:                    account.Name,
-		Platform:                account.Platform,
-		Type:                    account.Type,
-		Concurrency:             account.Concurrency,
-		LoadFactor:              account.LoadFactor,
-		Priority:                account.Priority,
-		RateMultiplier:          account.RateMultiplier,
-		Status:                  account.Status,
-		LastUsedAt:              account.LastUsedAt,
-		ExpiresAt:               account.ExpiresAt,
-		AutoPauseOnExpired:      account.AutoPauseOnExpired,
-		Schedulable:             account.Schedulable,
-		RateLimitedAt:           account.RateLimitedAt,
-		RateLimitResetAt:        account.RateLimitResetAt,
-		OverloadUntil:           account.OverloadUntil,
-		TempUnschedulableUntil:  account.TempUnschedulableUntil,
-		TempUnschedulableReason: account.TempUnschedulableReason,
-		SessionWindowStart:      account.SessionWindowStart,
-		SessionWindowEnd:        account.SessionWindowEnd,
-		SessionWindowStatus:     account.SessionWindowStatus,
-		ParentAccountID:         account.ParentAccountID,
-		QuotaDimension:          account.QuotaDimension,
-		AccountGroups:           filterSchedulerAccountGroups(account.AccountGroups),
-		GroupIDs:                filterSchedulerGroupIDs(account.GroupIDs, account.AccountGroups),
-		Credentials:             filterSchedulerCredentials(account.Credentials),
-		Extra:                   filterSchedulerExtra(account.Extra),
+		ID:                              account.ID,
+		Name:                            account.Name,
+		Platform:                        account.Platform,
+		Type:                            account.Type,
+		Concurrency:                     account.Concurrency,
+		LoadFactor:                      account.LoadFactor,
+		Priority:                        account.Priority,
+		RateMultiplier:                  account.RateMultiplier,
+		Status:                          account.Status,
+		LastUsedAt:                      account.LastUsedAt,
+		ExpiresAt:                       account.ExpiresAt,
+		AutoPauseOnExpired:              account.AutoPauseOnExpired,
+		Schedulable:                     account.Schedulable,
+		ChatGPTSubscriptionGrantPresent: account.HasChatGPTSubscriptionGrant(),
+		RateLimitedAt:                   account.RateLimitedAt,
+		RateLimitResetAt:                account.RateLimitResetAt,
+		OverloadUntil:                   account.OverloadUntil,
+		TempUnschedulableUntil:          account.TempUnschedulableUntil,
+		TempUnschedulableReason:         account.TempUnschedulableReason,
+		SessionWindowStart:              account.SessionWindowStart,
+		SessionWindowEnd:                account.SessionWindowEnd,
+		SessionWindowStatus:             account.SessionWindowStatus,
+		ParentAccountID:                 account.ParentAccountID,
+		QuotaDimension:                  account.QuotaDimension,
+		AccountGroups:                   filterSchedulerAccountGroups(account.AccountGroups),
+		GroupIDs:                        filterSchedulerGroupIDs(account.GroupIDs, account.AccountGroups),
+		Credentials:                     filterSchedulerCredentials(account.Credentials),
+		Extra:                           filterSchedulerExtra(account.Extra),
 	}
 	// Media admission runs on this projection before full-account hydration.
 	// Preserve the live JWT tier precedence without copying tokens to metadata.

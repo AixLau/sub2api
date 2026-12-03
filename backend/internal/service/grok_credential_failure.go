@@ -103,6 +103,9 @@ func (s *OpenAIGatewayService) getRequestCredential(ctx context.Context, c *gin.
 	if account == nil {
 		return "", "", errors.New("account is nil")
 	}
+	if account.IsChatGPTSubscription() {
+		return s.getChatGPTSubscriptionRequestCredential(ctx, account)
+	}
 	if !account.IsGrokOAuth() {
 		return s.GetAccessToken(ctx, account)
 	}

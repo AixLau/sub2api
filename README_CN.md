@@ -235,6 +235,10 @@ underscores_in_headers on;
 
 Nginx 默认会丢弃名称中含下划线的请求头（如 `session_id`），这会导致多账号环境下的粘性会话功能失效。
 
+## ChatGPT 订阅 API
+
+除了现有的 Codex OAuth，还可以通过 **使用 ChatGPT 登录** 连接订阅，直接调用 OpenAI Responses API。该模式默认关闭，启用方式和限制见 [ChatGPT 订阅 API 指南](docs/chatgpt-subscription.md)。
+
 ## Codex Fast/Flex 策略说明
 
 管理员后台的 `系统设置 -> 网关服务 -> OpenAI Fast/Flex 策略` 只负责处理请求体中的 `service_tier`，不会修改 Codex 客户端的模型目录，也不会让 Codex UI 自动出现 Speed 或 `/fast` 选项。

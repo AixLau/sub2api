@@ -13,17 +13,22 @@ import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
 import { resolveRouteDocumentTitle } from './title'
+import HomeView from '@/views/HomeView.vue'
 
 const publicEntryRoutes: RouteRecordRaw[] = [
   {
-    path: '/home',
+    path: '/',
     name: 'Home',
-    component: () => import('@/views/HomeView.vue'),
+    component: HomeView,
     meta: {
       requiresAuth: false,
       title: 'Home',
       landingTitle: '星链AI｜Codex 接入与 GPT API 中转站'
     }
+  },
+  {
+    path: '/home',
+    redirect: '/'
   },
   {
     path: '/login',
@@ -243,10 +248,6 @@ const routes: RouteRecordRaw[] = [
   },
 
   // ==================== User Routes ====================
-  {
-    path: '/',
-    redirect: '/home'
-  },
   {
     path: '/dashboard',
     name: 'Dashboard',
@@ -989,7 +990,7 @@ router.beforeEach(async (to, _from, next) => {
             ? authStore.isAdmin
               ? '/admin/dashboard'
               : '/dashboard'
-            : '/home'
+            : '/'
         )
         return
       }

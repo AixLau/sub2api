@@ -26,6 +26,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if owner := HTTPAccountStateAccountID(ctx); owner > 0 && (account == nil || account.ID != owner) {
 		return nil, HTTPAccountStateUnavailable()
 	}
+	if account.IsChatGPTSubscription() && (isOpenAIResponsesCompactPath(c) || openAIResponsesRequestPathSuffix(c) != "") {
+		err := chatGPTSubscriptionUnsupported()
+		writeChatGPTSubscriptionRequestError(c, err)
+		return nil, err
+	}
 	codexIdentityObservedAt := CaptureCodexIdentityObservedAt(c)
 	beginUpstreamResponseModelObservation(c)
 	ClearActualOpenAIUpstreamEndpoint(c)
@@ -244,7 +249,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	compatMessagesBridge := isOpenAICompatMessagesBridgeBody(body)
 	setOpenAICompatMessagesBridgeContext(c, compatMessagesBridge)
 
-	isCodexCLI := openai.IsCodexOfficialClientByHeaders(c.GetHeader("User-Agent"), c.GetHeader("originator")) || (s.cfg != nil && s.cfg.Gateway.ForceCodexCLI)
+	isCodexCLI := !account.IsChatGPTSubscription() && (openai.IsCodexOfficialClientByHeaders(c.GetHeader("User-Agent"), c.GetHeader("originator")) || (s.cfg != nil && s.cfg.Gateway.ForceCodexCLI))
 	codexImageGenerationExplicitToolPolicy := codexImageGenerationExplicitToolPolicyAllow
 	if isCodexCLI {
 		codexImageGenerationExplicitToolPolicy = account.CodexImageGenerationExplicitToolPolicy()
@@ -701,7 +706,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if clampedCap, ok := ollamaCloudResponsesMaxOutputTokensClamp(account, upstreamModel, body); ok {
 		markPatchSet("max_output_tokens", clampedCap)
 	}
-	if wsDecision.Transport != OpenAIUpstreamTransportResponsesWebsocketV2 &&
+	if !account.IsChatGPTSubscription() && wsDecision.Transport != OpenAIUpstreamTransportResponsesWebsocketV2 &&
 		!account.IsOpenAIApiKey() && gjson.GetBytes(body, "previous_response_id").Exists() {
 		markPatchDelete("previous_response_id")
 	}
@@ -840,7 +845,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		imageInputSize = imageCfg.InputSize
 	}
 	// Get access token
-	token, _, err := s.GetAccessToken(ctx, account)
+	token, _, err := s.getRequestCredential(ctx, c, account)
 	if err != nil {
 		return nil, err
 	}
@@ -1496,6 +1501,23 @@ func shouldForwardOpenAIResponsesViaRawChatCompletions(account *Account) bool {
 }
 
 func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Context, account *Account, body []byte, token string, isStream bool, promptCacheKey string, isCodexCLI bool) (*http.Request, error) {
+	if account.IsChatGPTSubscription() {
+		if openAIResponsesRequestPathSuffix(c) != "" {
+			return nil, chatGPTSubscriptionUnsupported()
+		}
+		payload, err := normalizeChatGPTSubscriptionBody(body)
+		if err != nil {
+			if c != nil {
+				if isOpenAICompatMessagesBridgeContext(c) {
+					writeAnthropicError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+				} else {
+					writeChatGPTSubscriptionRequestError(c, err)
+				}
+			}
+			return nil, err
+		}
+		return s.buildChatGPTSubscriptionRequest(ctx, http.MethodPost, "/responses", token, payload)
+	}
 	ctx = context.WithValue(ctx, ctxkey.ClientSessionID, ExtractClientSessionID(c))
 	// Determine target URL based on account type
 	var targetURL string

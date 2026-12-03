@@ -134,7 +134,7 @@ func metadataHeaderValues(value any) []string {
 // explicitly enables degraded-model blocking; observer outages remain
 // fail-open and never alter the upstream response.
 func (s *OpenAIGatewayService) observeOpenAIPluginSemantic(ctx context.Context, account *Account, requestedModel, transport, servedModel, eventType string, complete bool, sentTicketState ...string) error {
-	if s == nil || s.pluginManager == nil || account == nil || account.Type != AccountTypeOAuth || account.Platform != PlatformOpenAI {
+	if s == nil || s.pluginManager == nil || account == nil || !account.IsOpenAIOAuth() {
 		return nil
 	}
 	servedModel = strings.TrimSpace(servedModel)

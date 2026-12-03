@@ -247,3 +247,74 @@
 
          if not refresh_only_mode:
              self.get_auth_session()
+--- a/platforms/chatgpt/protocol/sentinel_quickjs.py
++++ b/platforms/chatgpt/protocol/sentinel_quickjs.py
+@@ -24,2 +24,3 @@
+ import os
++import re
+ import subprocess
+@@ -38,2 +39,11 @@
+
++def _log_sentinel_failure(stage: str, reason: str, error: Exception | None = None) -> None:
++    http = re.fullmatch(r"(?:下载 sdk\.js 失败: HTTP |/sentinel/req HTTP )([1-5]\d{2})", str(error))
++    curl = getattr(error, "code", None)
++    logging.getLogger("account_import.timing").warning(
++        "sentinel_failed stage=%s reason=%s http=%s curl=%s",
++        stage, reason, http[1] if http else None, curl if isinstance(curl, int) else None,
++    )
++
++
+ def _resolve_node_binary() -> str:
+@@ -50,4 +60,11 @@
+ def _ensure_sdk_file(session: Any, timeout_ms: int) -> Path:
+-    """Download OpenAI's actual sdk.js to /tmp cache (one-shot per version)."""
++    """Use the bundled SDK when configured; otherwise use a local download cache."""
+     global _sdk_file_cache
++    bundle = os.getenv("ACCOUNT_IMPORT_SENTINEL_SDK_DIR")
++    if bundle:
++        sdk_file = Path(bundle) / SENTINEL_VERSION / "sdk.js"
++        if not sdk_file.is_file() or sdk_file.stat().st_size == 0:
++            raise RuntimeError(f"Bundled Sentinel SDK {SENTINEL_VERSION} is missing or empty")
++        return sdk_file
++
+     if _sdk_file_cache and _sdk_file_cache.exists():
+@@ -196,2 +213,3 @@
+     if not quickjs_script.exists():
++        _log_sentinel_failure("sdk", "script_missing")
+         log(f"Sentinel QuickJS 脚本不存在: {quickjs_script}")
+@@ -253,2 +271,3 @@
+
++    stage = "sdk"
+     try:
+@@ -256,2 +275,3 @@
+
++        stage = "requirements"
+         requirements = _run_quickjs_action(
+@@ -265,2 +285,3 @@
+         if not request_p:
++            _log_sentinel_failure(stage, "proof_missing")
+             log("Sentinel QuickJS 失败: requirements 未返回 request_p")
+@@ -268,2 +289,3 @@
+
++        stage = "challenge"
+         challenge = _fetch_sentinel_challenge(
+@@ -273,2 +295,3 @@
+         if not c_value:
++            _log_sentinel_failure(stage, "token_missing")
+             log("Sentinel QuickJS 失败: challenge token 为空")
+@@ -283,2 +306,3 @@
+         })
++        stage = "solve"
+         solved = _run_quickjs_action(
+@@ -309,2 +333,3 @@
+         if not sdk_token:
++            _log_sentinel_failure(stage, "token_missing")
+             log("Sentinel QuickJS 失败: SDK token 为空，中止以避免封号")
+@@ -312,2 +337,3 @@
+         if so_required and not so_token_raw:
++            _log_sentinel_failure(stage, "observer_token_missing")
+             # 服务端确实要了 SO token 但我们没算出来 —— 这才是真异常，保持中止
+@@ -328,2 +354,3 @@
+
++        _log_sentinel_failure(stage, type(e).__name__, e)
+         if _is_tls_handshake_error(e):

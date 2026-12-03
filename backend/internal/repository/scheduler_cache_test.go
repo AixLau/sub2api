@@ -22,6 +22,25 @@ func TestFilterSchedulerCredentialsKeepsSubscriptionPlanType(t *testing.T) {
 	require.NotContains(t, filtered, "refresh_token")
 }
 
+func TestChatGPTSubscriptionSchedulerMetadataDoesNotCarryGrantSecrets(t *testing.T) {
+	account := service.Account{
+		Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth, Schedulable: true, Status: service.StatusActive,
+		Credentials: map[string]any{
+			"auth_mode": service.OpenAIAuthModeChatGPTSubscription, "client_id": "oaiapp_test",
+			"chatgpt_subscription_subject": "test-subject", "scope": "chatgpt.tokens.use.direct",
+			"access_token": "secret-access", "refresh_token": "secret-refresh",
+		},
+	}
+	metadata := buildSchedulerMetadataAccount(account)
+	require.True(t, metadata.IsChatGPTSubscription())
+	require.True(t, metadata.IsSchedulable())
+	require.NotContains(t, metadata.Credentials, "access_token")
+	require.NotContains(t, metadata.Credentials, "refresh_token")
+	delete(account.Credentials, "access_token")
+	metadata = buildSchedulerMetadataAccount(account)
+	require.False(t, metadata.IsSchedulable())
+}
+
 func TestFilterSchedulerCredentialsKeepsGeminiExplicitCacheKeys(t *testing.T) {
 	filtered := filterSchedulerCredentials(map[string]any{
 		"api_key":              "k",

@@ -15,6 +15,9 @@ const {
   showWarningMock,
   importCodexSessionMock,
   createOpenAICodexPATMock,
+  chatGPTSubscriptionCapabilitiesMock,
+  generateChatGPTSubscriptionURLMock,
+  createChatGPTSubscriptionAccountMock,
 } = vi.hoisted(() => ({
   createAccountMock: vi.fn(),
   probeUpstreamBillingMock: vi.fn(),
@@ -23,6 +26,9 @@ const {
   showWarningMock: vi.fn(),
   importCodexSessionMock: vi.fn(),
   createOpenAICodexPATMock: vi.fn(),
+  chatGPTSubscriptionCapabilitiesMock: vi.fn().mockResolvedValue({ enabled: false }),
+  generateChatGPTSubscriptionURLMock: vi.fn(),
+  createChatGPTSubscriptionAccountMock: vi.fn(),
 }))
 
 vi.mock('@/stores/app', () => ({
@@ -47,6 +53,9 @@ vi.mock('@/api/admin', () => ({
       checkMixedChannelRisk: vi.fn().mockResolvedValue({ has_risk: false }),
       importCodexSession: importCodexSessionMock,
       createOpenAICodexPAT: createOpenAICodexPATMock,
+      chatGPTSubscriptionCapabilities: chatGPTSubscriptionCapabilitiesMock,
+      generateChatGPTSubscriptionURL: generateChatGPTSubscriptionURLMock,
+      createChatGPTSubscriptionAccount: createChatGPTSubscriptionAccountMock,
     },
     antigravity: {
       refreshAntigravityToken: vi.fn().mockResolvedValue({ access_token: 'test-access-token' }),
@@ -176,6 +185,34 @@ async function selectButtonByText(wrapper: ReturnType<typeof mountModal>, text: 
   expect(button).toBeDefined()
   await button?.trigger('click')
 }
+
+it('adds a ChatGPT subscription without using the Codex authorization flow', async () => {
+  chatGPTSubscriptionCapabilitiesMock.mockResolvedValueOnce({ enabled: true })
+  generateChatGPTSubscriptionURLMock.mockResolvedValueOnce({
+    auth_url: 'https://auth.openai.com/api/accounts/authorize?state=test', session_id: 'pending'
+  })
+  createChatGPTSubscriptionAccountMock.mockResolvedValueOnce({ id: 12 })
+  const wrapper = mountModal({ show: false, initialProxyId: 8 })
+  await wrapper.setProps({ show: true })
+  await selectButtonByText(wrapper, 'OpenAI')
+  await flushPromises()
+  expect(wrapper.text()).toContain('Codex OAuth')
+  await selectButtonByText(wrapper, 'admin.accounts.chatgptSubscription.title')
+  await wrapper.get('[data-tour="account-form-name"]').setValue('my subscription')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  const flow = wrapper.get('[data-testid="chatgpt-subscription-authorization"]')
+  await flow.get('button').trigger('click')
+  await flushPromises()
+  expect(generateChatGPTSubscriptionURLMock).toHaveBeenCalledWith(8, undefined)
+  const callback = 'http://127.0.0.1:1455/auth/callback?code=test&state=test&client_id=oaiapp_test'
+  await flow.get('input').setValue(callback)
+  await flow.get('input').trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  expect(createChatGPTSubscriptionAccountMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'my subscription' }), 'pending', callback)
+  expect(wrapper.emitted('created')).toHaveLength(1)
+  wrapper.unmount()
+})
 
 async function submitApiKeyAccount(
   platform: 'openai' | 'anthropic',

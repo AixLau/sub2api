@@ -115,6 +115,9 @@ func (p *OpenAITokenProvider) GetAccessToken(ctx context.Context, account *Accou
 	if account.Platform != PlatformOpenAI || account.Type != AccountTypeOAuth {
 		return "", errors.New("not an openai oauth account")
 	}
+	if account.IsChatGPTSubscription() {
+		return p.getChatGPTSubscriptionAccessToken(ctx, account)
+	}
 
 	cacheKey := OpenAITokenCacheKey(account)
 
@@ -208,6 +211,36 @@ func (p *OpenAITokenProvider) GetAccessToken(ctx context.Context, account *Accou
 	}
 
 	return accessToken, nil
+}
+
+// Subscription grants are read from the durable row rather than the token
+// cache, so a revoked or reauthorized grant never survives a stale cache hit.
+func (p *OpenAITokenProvider) getChatGPTSubscriptionAccessToken(ctx context.Context, account *Account) (string, error) {
+	if p.openAIOAuthService == nil || !p.openAIOAuthService.ChatGPTSubscriptionEnabled() || p.accountRepo == nil || p.refreshAPI == nil || p.executor == nil {
+		return "", chatGPTSubscriptionUnavailable()
+	}
+	current, err := p.accountRepo.GetByID(ctx, account.ID)
+	if err != nil {
+		return "", err
+	}
+	if !current.HasChatGPTSubscriptionGrant() || !current.IsActive() {
+		return "", chatGPTSubscriptionNeedsAuthorization()
+	}
+	expires := current.GetOpenAITokenExpiresAt()
+	if expires == nil || time.Until(*expires) <= openAITokenRefreshSkew {
+		result, err := p.refreshAPI.RefreshIfNeeded(withOAuthRefreshRequestPath(ctx), current, p.executor, openAITokenRefreshSkew)
+		if err != nil {
+			return "", err
+		}
+		current = result.Account
+	}
+	if !current.HasChatGPTSubscriptionGrant() || !current.IsActive() {
+		return "", chatGPTSubscriptionNeedsAuthorization()
+	}
+	if expiry := current.GetOpenAITokenExpiresAt(); expiry == nil || !time.Now().Before(*expiry) {
+		return "", errors.New("ChatGPT subscription access token has expired")
+	}
+	return current.GetOpenAIAccessToken(), nil
 }
 
 // disableAccountMissingRefreshToken 在请求路径上发现 OpenAI OAuth 账号

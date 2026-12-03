@@ -24,5 +24,25 @@ COPY *.py ./
 COPY static ./static
 RUN python -c 'from local_relogin import _load_upstream, DEFAULT_SOURCE_DIR; _load_upstream(DEFAULT_SOURCE_DIR)' \
     && node --version
+RUN python - <<'PYTHON'
+from pathlib import Path
+from shutil import copyfile
+
+from curl_cffi.requests import Session
+
+from local_relogin import DEFAULT_SOURCE_DIR, _load_upstream
+
+_load_upstream(DEFAULT_SOURCE_DIR)
+from platforms.chatgpt.protocol.sentinel_quickjs import SENTINEL_VERSION, _ensure_sdk_file
+
+destination = Path("/opt/account-importer-sentinel") / SENTINEL_VERSION / "sdk.js"
+destination.parent.mkdir(parents=True)
+with Session() as session:
+    download = _ensure_sdk_file(session, 10000)
+    copyfile(download, destination)
+    download.unlink()
+PYTHON
+RUN node --check /opt/account-importer-sentinel/*/sdk.js
+ENV ACCOUNT_IMPORT_SENTINEL_SDK_DIR=/opt/account-importer-sentinel
 USER 10001:10001
 CMD ["python", "web_service.py"]
