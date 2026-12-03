@@ -82,3 +82,30 @@ func TestBPSWarmupOnlyCountsCompleted(t *testing.T) {
 	}
 	require.ErrorContains(t, checkBPSWarmupResponse(&http.Response{StatusCode: 429}), "429")
 }
+
+func TestBPSWarmupSafeErrorDetails(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		status     int
+		body, want string
+	}{
+		{"handshake", 502, `{"error":{"code":"basispoints_transport_error","message":"WebSocket handshake failed; check proxy, credentials and upstream WebSocket support"}}`, "WebSocket 握手未完成"},
+		{"upstream_http", 502, `{"error":{"code":"basispoints_upstream_error","message":"upstream returned HTTP 302"}}`, "实际返回 HTTP 302"},
+		{"unrecognized_initial", 502, `{"error":{"code":"secret-value","message":"BPS generation failed before the first output"}}`, "首次输出前"},
+		{"disconnect", 502, `{"error":{"code":"basispoints_ws_disconnected","message":"secret-value"}}`, "basispoints_ws_disconnected"},
+		{"first_failure", 502, `{"error":{"code":"model_unavailable"}}`, "所选模型不可用"},
+		{"late_failure", 200, `{"status":"failed","error":{"code":"rate_limit_exceeded","message":"secret-value"}}`, "账号限流"},
+		{"unknown", 502, `{"error":{"code":"secret-value","message":"secret-value"}}`, "HTTP 502"},
+		{"html", 503, `<html>secret-value</html>`, "HTTP 503"},
+		{"oversize", 502, strings.Repeat(" ", 16<<10) + `{"error":{"code":"model_unavailable"}}`, "HTTP 502"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkBPSWarmupResponse(&http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))})
+			require.ErrorContains(t, err, tc.want)
+			require.NotContains(t, err.Error(), "secret-value")
+			if tc.name == "oversize" {
+				require.NotContains(t, err.Error(), "model_unavailable")
+			}
+		})
+	}
+}

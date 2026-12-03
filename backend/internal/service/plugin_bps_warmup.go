@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	pluginv1 "github.com/Wei-Shaw/sub2api/pkg/pluginapi/v1"
@@ -129,20 +131,93 @@ func (m *PluginManager) BPSWarmup(ctx context.Context, id, accountID int64, mode
 	return checkBPSWarmupResponse(resp)
 }
 
+// Describe recognized plugin errors without reflecting arbitrary upstream content
+// (which can contain credentials, proxy URLs or request data) in the admin UI.
+func bpsWarmupReason(code string) string {
+	switch code {
+	case "basispoints_transport_error":
+		return "BPS 上游连接或发送失败"
+	case "basispoints_upstream_error":
+		return "BPS 上游未接受请求"
+	case "basispoints_ws_disconnected":
+		return "BPS WebSocket 在生成完成前断开"
+	case "basispoints_ws_protocol_error", "basispoints_invalid_first_event", "basispoints_protocol_error":
+		return "BPS 上游响应格式异常"
+	case "basispoints_ws_timeout":
+		return "等待 BPS WebSocket 消息超时"
+	case "basispoints_ws_draining":
+		return "BPS 上游正在排空连接"
+	case "basispoints_response_invalid":
+		return "未收到有效的 BPS 终止事件"
+	case "basispoints_generation_failed":
+		return "BPS 在首次输出前报告生成失败"
+	case "rate_limit_exceeded", "usage_limit_reached", "insufficient_quota":
+		return "BPS 报告账号限流或额度不足"
+	case "model_not_found", "unsupported_model", "model_unavailable":
+		return "BPS 报告所选模型不可用"
+	case "access_denied", "permission_denied", "invalid_token":
+		return "BPS 报告授权失败"
+	case "server_error", "capacity_shed", "overloaded", "upstream_overloaded":
+		return "BPS 报告服务端错误或容量不足"
+	default:
+		return ""
+	}
+}
+
 func checkBPSWarmupResponse(resp *http.Response) error {
+	const limit = 1 << 20
+	type errorDetail struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	var result struct {
+		Status string      `json:"status"`
+		Error  errorDetail `json:"error"`
+	}
+	maxBytes := int64(limit)
+	if resp.StatusCode != http.StatusOK {
+		maxBytes = 16 << 10
+	}
+	var decoded bool
+	if resp.Body != nil {
+		data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+		decoded = err == nil && int64(len(data)) <= maxBytes && json.Unmarshal(data, &result) == nil
+	}
+	if decoded && (resp.StatusCode != http.StatusOK || result.Status == "failed") {
+		if reason := bpsWarmupDetail(result.Error.Code, result.Error.Message); reason != "" {
+			return fmt.Errorf("预热请求返回 HTTP %d：%s", resp.StatusCode, reason)
+		}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("预热请求返回 HTTP %d", resp.StatusCode)
 	}
-	const limit = 1 << 20
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || len(data) > limit {
-		return errors.New("预热响应不完整或过大")
+	if !decoded {
+		return errors.New("预热响应不完整或格式无效")
 	}
-	var result struct {
-		Status string `json:"status"`
-	}
-	if json.Unmarshal(data, &result) != nil || result.Status != "completed" {
+	if result.Status != "completed" {
 		return errors.New("模型未返回完整的 completed 响应")
 	}
 	return nil
+}
+
+func bpsWarmupDetail(code, message string) string {
+	reason := bpsWarmupReason(code)
+	if reason == "" {
+		if message == "BPS generation failed before the first output" {
+			return "BPS 在首次输出前报告生成失败"
+		}
+		return ""
+	}
+	switch code {
+	case "basispoints_upstream_error":
+		raw, ok := strings.CutPrefix(message, "upstream returned HTTP ")
+		if status, err := strconv.Atoi(raw); ok && len(raw) == 3 && err == nil && status >= 100 && status <= 599 {
+			reason = fmt.Sprintf("BPS 上游实际返回 HTTP %d", status)
+		}
+	case "basispoints_transport_error":
+		if message == "WebSocket handshake failed; check proxy, credentials and upstream WebSocket support" {
+			reason = "BPS WebSocket 握手未完成"
+		}
+	}
+	return fmt.Sprintf("%s（%s）", reason, code)
 }
