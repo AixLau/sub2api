@@ -152,6 +152,7 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 	for {
 		var account *service.Account
 		var accountRelease func()
+		routingRetry := false
 		retryAccount := sameAccountRetryAccount
 		sameAccountRetryAccount = nil
 		if routingStage := h.runOpenAIHTTPRoutingStage(c, OpenAIHTTPRoutingStage{
@@ -173,8 +174,12 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 			Account:              &account,
 			AccountReleaseFunc:   &accountRelease,
 			RetryAccount:         retryAccount,
+			Retry:                &routingRetry,
 		}); routingStage.Stop {
 			return
+		}
+		if routingRetry {
+			continue
 		}
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
 		writerSizeBeforeForward := c.Writer.Size()
@@ -254,7 +259,9 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 			return
 		}
 
-		h.runOpenAIHTTPScheduleResultStage(c, account, requestedModel, false, result, false, nil, err)
+		if failoverErr.Reason != service.OpenAIAlphaSearchRejectedReason {
+			h.runOpenAIHTTPScheduleResultStage(c, account, requestedModel, false, result, false, nil, err)
+		}
 		if c.Writer.Size() != writerSizeBeforeForward {
 			h.handleFailoverExhausted(c, failoverErr, true)
 			return

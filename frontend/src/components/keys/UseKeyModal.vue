@@ -1104,6 +1104,9 @@ model = "${model}"
 review_model = "${model}"
 web_search = "live"
 ${reasoningEffortLine}${codexLongContextTomlLines()}${codexLocalCatalogToml.value}
+[sandbox_workspace_write]
+network_access = true
+
 [model_providers.OpenAI]
 name = "OpenAI"
 base_url = "${baseUrl}"
@@ -1443,6 +1446,9 @@ model = "${model}"
 review_model = "${model}"
 web_search = "live"
 ${reasoningEffortLine}${codexLongContextTomlLines()}${codexLocalCatalogToml.value}
+[sandbox_workspace_write]
+network_access = true
+
 [model_providers.OpenAI]
 name = "OpenAI"
 base_url = "${baseUrl}"

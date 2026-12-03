@@ -1971,6 +1971,14 @@ func gatewayCountTokensRouteMetaForTest() moderationcoverage.Entry {
 	}
 }
 
+func (r *contentModerationHandlerTestRepo) SearchModerationAccounts(context.Context, service.ContentModerationAccountSearchFilter) ([]service.ContentModerationExcludedAccount, error) {
+	return []service.ContentModerationExcludedAccount{}, nil
+}
+
+func (r *contentModerationHandlerTestRepo) ListModerationAccountsByIDs(context.Context, []int64) ([]service.ContentModerationExcludedAccount, error) {
+	return []service.ContentModerationExcludedAccount{}, nil
+}
+
 func TestOpenAIResponsesWebSocket_ContentModerationBlocksFirstFrame(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

@@ -263,7 +263,10 @@ func (s *BatchImagePublicService) Submit(ctx context.Context, owner BatchImageOw
 	if err != nil {
 		return nil, err
 	}
-	if err := s.moderateBatch(ctx, owner, normalized, provider.Name(), batchImageModerationRequestID(ctx, batchID)); err != nil {
+	if err := checkAccountModerationHook(ctx, account.ID); err != nil {
+		return nil, err
+	}
+	if err := s.moderateBatch(ctx, owner, normalized, account.ID, provider.Name(), batchImageModerationRequestID(ctx, batchID)); err != nil {
 		return nil, err
 	}
 	pricingSnapshot, err := s.resolvePricingSnapshot(ctx, owner, normalized, provider.Name(), account)
@@ -428,7 +431,7 @@ func (s *BatchImagePublicService) Submit(ctx context.Context, owner BatchImageOw
 	return BatchImageJobToPublic(created), nil
 }
 
-func (s *BatchImagePublicService) moderateBatch(ctx context.Context, owner BatchImageOwner, req BatchImageSubmitRequest, provider string, requestID string) error {
+func (s *BatchImagePublicService) moderateBatch(ctx context.Context, owner BatchImageOwner, req BatchImageSubmitRequest, accountID int64, provider string, requestID string) error {
 	if s == nil || s.Moderation == nil {
 		return nil
 	}
@@ -448,6 +451,7 @@ func (s *BatchImagePublicService) moderateBatch(ctx context.Context, owner Batch
 			return fmt.Errorf("prepare batch content audit: %w", err)
 		}
 		decision, err := s.Moderation.Check(ctx, ContentModerationCheckInput{
+			AccountID:  accountID,
 			RequestID:  requestID,
 			UserID:     owner.UserID,
 			UserEmail:  owner.UserEmail,

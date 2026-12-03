@@ -158,7 +158,7 @@ func TestOpenAIGatewayForwardPathsRespectPluginBinding(t *testing.T) {
 			var err error
 			switch mode {
 			case "ws-http-bridge":
-				_, err = svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "test-token", body, len(body), "gpt-5.5", "", "", "", "", 1, func([]byte) error { return nil })
+				_, err = svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "test-token", body, len(body), "gpt-5.5", "", "", "", "", 1, nil, func([]byte) error { return nil })
 			case "messages":
 				body = []byte(`{"model":"claude-sonnet-4-5","max_tokens":16,"messages":[{"role":"user","content":"hello"}]}`)
 				_, err = svc.ForwardAsAnthropic(context.Background(), c, account, body, "", "gpt-5.5")

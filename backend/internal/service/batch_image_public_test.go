@@ -1075,7 +1075,7 @@ func TestBatchContentAuditChecksEveryItemAndReferenceImage(t *testing.T) {
 		{CustomID: "one", Prompt: "first prompt", ReferenceImages: []BatchImageReferenceInput{{MimeType: "image/png", Data: []byte{1, 2, 3}}}},
 		{CustomID: "two", Prompt: "second prompt"},
 	}}
-	require.NoError(t, svc.moderateBatch(context.Background(), testBatchImageOwner(), request, PlatformGemini, "request-id"))
+	require.NoError(t, svc.moderateBatch(context.Background(), testBatchImageOwner(), request, 11, PlatformGemini, "request-id"))
 	require.Len(t, gate.inputs, 2)
 	first := ExtractContentModerationInput(gate.inputs[0].Protocol, gate.inputs[0].Body)
 	second := ExtractContentModerationInput(gate.inputs[1].Protocol, gate.inputs[1].Body)

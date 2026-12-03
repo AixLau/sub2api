@@ -421,9 +421,9 @@ describe('UseKeyModal', () => {
     expect(configToml).toContain('model_context_window = 1000000')
     expect(configToml).toContain('model_auto_compact_token_limit = 800000')
     expect(configToml).not.toContain('disable_response_storage')
-    expect(configToml).not.toContain('network_access')
+    expect(configToml).toContain('[sandbox_workspace_write]\nnetwork_access = true')
     expect(configToml).not.toContain('windows_wsl_setup_acknowledged')
-    expect(configToml).toContain('model_auto_compact_token_limit = 800000\n\n[model_providers.OpenAI]')
+    expect(configToml).toContain('model_auto_compact_token_limit = 800000\n\n[sandbox_workspace_write]')
     expect(configToml?.split('[model_providers.')[0]).toContain('web_search = "live"')
     expect(configToml).toContain('requires_openai_auth = true')
     expect(configToml).not.toContain('experimental_bearer_token')
@@ -572,9 +572,9 @@ describe('UseKeyModal', () => {
     expect(configToml).toContain('model_context_window = 1000000')
     expect(configToml).toContain('model_auto_compact_token_limit = 800000')
     expect(configToml).not.toContain('disable_response_storage')
-    expect(configToml).not.toContain('network_access')
+    expect(configToml).toContain('[sandbox_workspace_write]\nnetwork_access = true')
     expect(configToml).not.toContain('windows_wsl_setup_acknowledged')
-    expect(configToml).toContain('model_auto_compact_token_limit = 800000\n\n[model_providers.OpenAI]')
+    expect(configToml).toContain('model_auto_compact_token_limit = 800000\n\n[sandbox_workspace_write]')
     expect(configToml?.split('[model_providers.')[0]).toContain('web_search = "live"')
     expect(configToml).toContain('requires_openai_auth = true')
     expect(configToml).not.toContain('experimental_bearer_token')
@@ -1199,5 +1199,57 @@ describe('UseKeyModal', () => {
     expect(copyToClipboardMock).toHaveBeenLastCalledWith(quickPrompt, 'keys.copied')
     expect(wrapper.find('[data-testid="workbuddy-model-status"]').exists()).toBe(false)
     expect(wrapper.find('nav[aria-label="Tabs"]').exists()).toBe(false)
+  })
+
+  // Codex rejects these removed top-level keys, and network_access now only
+  // exists as a boolean under [sandbox_workspace_write].
+  it('generates only config keys supported by current Codex clients', async () => {
+    const wrapper = mount(UseKeyModal, {
+      props: {
+        show: true,
+        apiKey: 'sk-test',
+        baseUrl: 'https://example.com/v1',
+        platform: 'openai'
+      },
+      global: {
+        stubs: {
+          BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' },
+          Icon: { template: '<span />' }
+        }
+      }
+    })
+
+    for (const transport of ['keys.useKeyModal.cliTabs.codexCli', 'keys.useKeyModal.cliTabs.codexCliWs']) {
+      const transportTab = wrapper.findAll('button').find(
+        (button) => button.text().trim() === transport
+      )
+      expect(transportTab).toBeDefined()
+      await transportTab!.trigger('click')
+      await nextTick()
+
+      const configToml = wrapper.findAll('pre code')
+        .map((code) => code.text())
+        .find((content) => content.includes('model_provider = "OpenAI"'))!
+      expect(configToml).not.toContain('disable_response_storage')
+      expect(configToml).not.toContain('windows_wsl_setup_acknowledged')
+      expect(configToml).not.toMatch(/^network_access = "enabled"$/m)
+      expect(configToml).toContain('[sandbox_workspace_write]\nnetwork_access = true')
+    }
+
+    await wrapper.setProps({ platform: 'deepseek' })
+    await nextTick()
+    const codexTab = wrapper.findAll('button').find(
+      (button) => button.text().includes('keys.useKeyModal.cliTabs.codexCli')
+    )
+    expect(codexTab).toBeDefined()
+    await codexTab!.trigger('click')
+    await nextTick()
+
+    const routedConfig = wrapper.findAll('pre code')
+      .map((code) => code.text())
+      .find((content) => content.includes('[model_providers.sub2api]'))!
+    expect(routedConfig).not.toContain('disable_response_storage')
+    expect(routedConfig).not.toContain('windows_wsl_setup_acknowledged')
+    expect(routedConfig).not.toMatch(/^network_access = "enabled"$/m)
   })
 })

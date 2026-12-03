@@ -79,6 +79,7 @@ type Request struct {
 	AccountID       int64
 	AccountPlatform string
 	AccountType     string
+	SkipLegacy      bool
 	RequestID       string
 	UserID          int64
 	Username        string

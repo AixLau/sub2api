@@ -295,6 +295,7 @@ func TestAntigravitySystemIdentityAcrossProtocols(t *testing.T) {
 						}
 						svc := newAntigravityCompatService(config.GatewayConfig{MaxLineSize: defaultMaxLineSize}, upstream)
 						account := newAntigravityCompatAccount(AccountTypeOAuth)
+						account.Credentials["model_mapping"].(map[string]any)[model] = model
 						c, _ := newAntigravityCompatContext(http.MethodPost, "/v1/"+protocol, body)
 						switch protocol {
 						case "responses":

@@ -977,6 +977,13 @@ func (s OpenAIHTTPRoutingStage) RunRouting(c *gin.Context) ExecutableStageResult
 		}
 		return ExecutableStageResult{Stop: true}
 	}
+	writeModerationError := h.openAISecurityAuditError
+	if s.ErrorFormat == openAIHTTPRoutingErrorAnthropicMessages {
+		writeModerationError = h.anthropicSecurityAuditError
+	}
+	if rejectSelectedAccountIfModerated(c, refreshedAccount.ID, releaseFunc, writeModerationError) {
+		return ExecutableStageResult{Stop: true}
+	}
 	if value, ok := c.Get(openAIHTTPPreForwardRequestContextKey); ok {
 		if request, requestOK := value.(openAIHTTPPreForwardRequest); requestOK {
 			subject, _ := middleware2.GetAuthSubjectFromContext(c)
@@ -984,11 +991,7 @@ func (s OpenAIHTTPRoutingStage) RunRouting(c *gin.Context) ExecutableStageResult
 				if releaseFunc != nil {
 					releaseFunc()
 				}
-				if request.Protocol == GatewayProtocolOpenAIMessages {
-					h.anthropicSecurityAuditError(c, decision)
-				} else {
-					h.openAISecurityAuditError(c, decision)
-				}
+				writeModerationError(c, decision)
 				return ExecutableStageResult{Stop: true}
 			}
 
@@ -1859,6 +1862,14 @@ func (s OpenAIWebSocketRoutingStage) RunRouting(c *gin.Context) ExecutableStageR
 		}
 		account = latest
 		selection.Account = latest
+	}
+	if decision := checkSelectedAccountModeration(c, account.ID); decision != nil && !decision.AllowNextStage {
+		if accountReleaseFunc != nil {
+			accountReleaseFunc()
+		}
+		writeSecurityAuditWSError(ctx, s.ClientConn, decision)
+		closeOpenAIClientWS(s.ClientConn, securityAuditWSCloseStatus(decision), securityAuditWSCloseReason(decision))
+		return ExecutableStageResult{Stop: true}
 	}
 	ctx = context.WithValue(admissionCtx, ctxkey.AccountID, account.ID)
 	ctx = context.WithValue(ctx, ctxkey.Platform, account.Platform)
