@@ -306,6 +306,10 @@ func (r *pluginRuntime) roundTrip(ctx context.Context, request *http.Request, pr
 		return nil, err
 	}
 	md.Set(pluginv1.AccountClientHeadersMetadataKey, identityMD.Get(pluginv1.AccountClientHeadersMetadataKey)...)
+	md.Delete(pluginv1.ClientKeyIDMetadataKey)
+	if scope := headerOverrideScopeFromContext(request.Context()); scope != nil && scope.apiKeyID > 0 {
+		md.Set(pluginv1.ClientKeyIDMetadataKey, strconv.FormatInt(scope.apiKeyID, 10))
+	}
 	sessionID, _ := request.Context().Value(ctxkey.ClientSessionID).(string)
 	md.Set(pluginv1.ClientSessionIDMetadataKey, sanitizeSessionID(sessionID))
 	streamCtx, cancel := context.WithCancel(metadata.NewOutgoingContext(ctx, md))

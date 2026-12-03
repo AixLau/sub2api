@@ -10,6 +10,10 @@ import (
 // ClientSessionIDMetadataKey carries audit identity only, never an upstream header.
 const ClientSessionIDMetadataKey = "sub2api-client-session-id-bin"
 
+// ClientKeyIDMetadataKey identifies the authenticated gateway key for plugin-local replay isolation.
+// It carries the numeric ID only and must never be copied to an upstream HTTP header.
+const ClientKeyIDMetadataKey = "sub2api-client-key-id"
+
 const (
 	// ProtocolVersion 是宿主与插件进程握手协议版本。
 	ProtocolVersion = 1
