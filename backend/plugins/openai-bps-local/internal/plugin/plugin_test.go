@@ -308,3 +308,28 @@ func TestInterruptedUpstreamReturnsTerminalFailure(t *testing.T) {
 		require.Contains(t, body, tc.marker)
 	}
 }
+
+func TestFirstGenerationFailureBeforeForwardHeaders(t *testing.T) {
+	for _, streaming := range []string{"true", "false"} {
+		for _, event := range []string{
+			`data: {"type":"response.failed","response":{"error":{"code":"model_unavailable","message":"sensitive upstream detail"}}}`,
+			"event: error\r\ndata: {\"error\":\r\ndata: {\"code\":\"model_unavailable\"}}",
+			`data: {"type":"error","code":"model_unavailable"}`,
+		} {
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				io.WriteString(w, ": heartbeat\r\n\r\n"+event+"\r\n\r\n")
+			}))
+			p := testPlugin(t, up.URL, nil)
+			stream := newStream(t, hostStart("https://chatgpt.com/backend-api/codex/responses"), `{"model":"m","input":"hi","stream":`+streaming+`}`, "s")
+			require.NoError(t, p.Forward(stream))
+			up.Close()
+			st, body, rpcErr := stream.result(t)
+			require.Nil(t, rpcErr)
+			require.EqualValues(t, 502, st.StatusCode)
+			require.Equal(t, "application/json", headersFromProto(st.Headers).Get("Content-Type"))
+			require.Contains(t, body, "model_unavailable")
+			require.NotContains(t, body, "sensitive upstream detail")
+			require.EqualValues(t, 1, p.stats.failed.Load())
+		}
+	}
+}

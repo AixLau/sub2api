@@ -94,12 +94,25 @@ func message(role, content string) object {
 
 // Prepare preserves the requested model and uses a whitelist for the Excel wire body.
 func Prepare(raw []byte, scope string, replay *ReplayCache) ([]byte, *Bridge, error) {
+	return PrepareWithAttachments(raw, scope, replay, nil)
+}
+
+// PrepareWithAttachments validates the complete request before uploading any message images.
+func PrepareWithAttachments(raw []byte, scope string, replay *ReplayCache, upload UploadImage) ([]byte, *Bridge, error) {
 	var source object
 	if err := decode(raw, &source); err != nil || source == nil {
 		return nil, nil, fmt.Errorf("invalid Basispoints request JSON")
 	}
 	if err := normalizeContent(source); err != nil {
 		return nil, nil, err
+	}
+	var images []*inlineAttachment
+	if upload != nil {
+		var err error
+		images, err = planInlineAttachments(source)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	model := strings.TrimSpace(text(source["model"]))
 	if model == "" {
@@ -298,6 +311,11 @@ func Prepare(raw []byte, scope string, replay *ReplayCache) ([]byte, *Bridge, er
 	}
 	if management, ok := source["context_management"].([]any); ok {
 		output["context_management"] = management
+	}
+	for _, img := range images {
+		if err := img.apply(upload); err != nil {
+			return nil, nil, err
+		}
 	}
 	body, err := json.Marshal(output)
 	return body, b, err

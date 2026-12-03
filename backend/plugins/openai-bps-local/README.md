@@ -1,6 +1,6 @@
 # Sub2API BPS 传输插件
 
-`local.sub2api.openai-bps-local` 0.2.5 将已绑定 OpenAI OAuth 账号的 Responses 请求发送到 ChatGPT Excel / Basispoints。协议行为参考 [cpr-plugin-bps v0.2.5](https://github.com/LanQin996/cpr-plugin-bps/tree/e66faa44f503164044e31385ad5e712f8e1083e2)，Go 实现沿用项目中已有的 bps-local 移植。Sub2API 负责账号调度、密钥权限、令牌刷新与用量统计。
+`local.sub2api.openai-bps-local` 0.2.6 将已绑定 OpenAI OAuth 账号的 Responses 请求发送到 ChatGPT Excel / Basispoints。协议行为参考 [cpr-plugin-bps v0.2.5](https://github.com/LanQin996/cpr-plugin-bps/tree/e66faa44f503164044e31385ad5e712f8e1083e2)，Go 实现沿用项目中已有的 bps-local 移植。Sub2API 负责账号调度、密钥权限、令牌刷新与用量统计。
 
 ## 安装与使用
 
@@ -19,7 +19,9 @@
 
 - 两种上游传输共用宿主为当前请求提供的 Bearer Token 和 ChatGPT 账号 ID。`stream:false` 返回最终 Responses JSON，流式请求返回 SSE。
 - `gpt-6.2-astra` 和 `gpt-6.2-sol` 接受 `low`、`medium`、`high`、`xhigh`、`max`，默认 `medium`。显式传入 `ultra` 或其他别名会收到 400。
-- 支持 function/custom/namespace 工具、`parallel_tool_calls`、默认文本 `web_search`、结构化输出以及 HTTPS 图片输入。工具调用交由客户端执行。网页搜索的过滤条件或其他无法表达的选项会在转发前报错。
+- 支持 function/custom/namespace 工具、`parallel_tool_calls`、默认文本 `web_search`、结构化输出以及 HTTPS 和内联图片输入。工具调用交由客户端执行。网页搜索的过滤条件或其他无法表达的选项会在转发前报错。
+- 消息中的 PNG、JPEG、GIF、WebP 内联图片通过当前账号和代理上传到 Responses 地址同目录下的 `attachments` 接口。同一请求中的相同图片只上传一次。工具结果截图保留内联格式。单图上限 20 MiB，每个请求的内联图片合计上限 32 MiB。
+- 两种传输均在收到有效输出后开始返回 SSE。首个数据事件为 `error` 或 `response.failed` 时返回 HTTP 502；输出开始后的失败通过流中的终止事件返回。
 - 每轮提供完整历史。回放按宿主 Key ID、账号、当前凭据和会话隔离；没有稳定会话标识时使用 `prompt_cache_key` 或首项历史区分。插件重启后可从完整调用与结果重建。仅传 `previous_response_id` 不受支持。
 - 宿主在本分支新增可选的私有 RPC Key ID 元数据。旧宿主没有提供该元数据时，插件使用每次请求独立的缓存，需提供完整工具历史。
 - 本版适配宿主 OAuth 模式。独立 Excel 登录、CPR 的管理页账号探测和 CPR 插件商店不在本插件内。Sub2API 插件页的「校验配置」仅检查配置。
@@ -33,6 +35,6 @@ go test -race ./...
 TARGETS=linux-amd64,linux-arm64,darwin-arm64 SIGNING_KEY=/path/to/ed25519.pem KEY_ID=local-bps-transport ./build.sh
 ```
 
-产物为 `dist/openai-bps-local-0.2.5.s2plugin`。`SIGNING_KEY` 支持 PKCS#8 Ed25519 私钥。包内附有 CPR 的 MIT 许可证及 [bps-local 的许可与归属说明](ui/licenses/bps-local.txt)。
+产物为 `dist/openai-bps-local-0.2.6.s2plugin`。`SIGNING_KEY` 支持 PKCS#8 Ed25519 私钥。包内附有 CPR 的 MIT 许可证及 [bps-local 的许可与归属说明](ui/licenses/bps-local.txt)。
 
 在 `backend` 目录可以通过 `SUB2API_BPS_TEST_PACKAGE` 指定含本机架构的安装包，`SUB2API_BPS_TEST_PUBLIC_KEY` 指定发布者 `local-bps-transport` 的公钥，再执行 `go test ./internal/service -run '^TestBPSPackageRuntime$'`，验证安装、签名、真实插件进程握手、配置和本地拒绝路径。协议测试使用模拟上游。

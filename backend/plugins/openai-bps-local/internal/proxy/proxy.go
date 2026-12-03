@@ -178,12 +178,6 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	upstreamBody, bridge, err := basispoints.Prepare(raw, scope, s.replay)
-	if err != nil {
-		s.fail(w, http.StatusBadRequest, "basispoints_request_invalid", err.Error())
-		return
-	}
-
 	token, accountID, err := s.store.Credentials()
 	if err != nil {
 		s.fail(w, http.StatusUnauthorized, "basispoints_auth_unavailable", err.Error())
@@ -199,6 +193,20 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	upstreamBody, bridge, err := basispoints.PrepareWithAttachments(raw, scope, s.replay, func(media string, data []byte) (string, error) {
+		return s.uploadImage(ctx, token, accountID, media, data)
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		if errors.Is(err, basispoints.ErrAttachmentUpload) {
+			s.failUpstream(w, "basispoints_attachment_upload_failed", err)
+		} else {
+			s.fail(w, http.StatusBadRequest, "basispoints_request_invalid", err.Error())
+		}
+		return
+	}
 	w.Header().Set("X-BPS-Prepare-Ms", strconv.FormatInt(time.Since(start).Milliseconds(), 10))
 	openStarted := time.Now()
 	upstream, err := s.openUpstream(ctx, upstreamBody, token, accountID)
@@ -207,19 +215,7 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 		if ctx.Err() != nil {
 			return
 		}
-		status := http.StatusBadGateway
-		code := "basispoints_transport_error"
-		var rejected *upstreamRejection
-		if errors.As(err, &rejected) {
-			code = "basispoints_upstream_error"
-			if rejected.status >= 400 && rejected.status <= 599 {
-				status = rejected.status
-			}
-			if rejected.retry > 0 {
-				w.Header().Set("Retry-After", strconv.Itoa(rejected.retry))
-			}
-		}
-		s.fail(w, status, code, err.Error())
+		s.failUpstream(w, "basispoints_transport_error", err)
 		return
 	}
 
@@ -227,25 +223,31 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 		defer upstream.Close()
 		final, err := bridge.FinalResponse(upstream)
 		if err != nil {
-			s.fail(w, http.StatusBadGateway, "basispoints_response_invalid", err.Error())
+			if ctx.Err() == nil {
+				s.failResponse(w, err)
+			}
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(final)
 		return
 	}
+	translated := bridge.Stream(upstream)
+	defer translated.Close()
+	buf := make([]byte, 32<<10)
+	n, readErr := translated.Read(buf)
+	if n == 0 && readErr != nil {
+		if ctx.Err() == nil {
+			s.failResponse(w, readErr)
+		}
+		return
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
-
-	translated := bridge.Stream(upstream)
-	defer translated.Close()
-
 	flusher, _ := w.(http.Flusher)
-	buf := make([]byte, 32<<10)
 	for {
-		n, readErr := translated.Read(buf)
 		if n > 0 {
 			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
 				return
@@ -260,7 +262,34 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
+		n, readErr = translated.Read(buf)
 	}
+}
+
+func (s *Server) failResponse(w http.ResponseWriter, err error) {
+	var initial *basispoints.InitialFailure
+	if errors.As(err, &initial) {
+		s.fail(w, http.StatusBadGateway, initial.Code, initial.Error())
+		return
+	}
+	s.fail(w, http.StatusBadGateway, "basispoints_response_invalid", "BPS response ended without a valid terminal event")
+}
+
+func (s *Server) failUpstream(w http.ResponseWriter, code string, err error) {
+	status := http.StatusBadGateway
+	var rejected *upstreamRejection
+	if errors.As(err, &rejected) {
+		if code == "basispoints_transport_error" {
+			code = "basispoints_upstream_error"
+		}
+		if rejected.status >= 400 && rejected.status <= 599 {
+			status = rejected.status
+		}
+		if rejected.retry > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(rejected.retry))
+		}
+	}
+	s.fail(w, status, code, err.Error())
 }
 
 // scope isolates replayed tool identities per credential and session so two
