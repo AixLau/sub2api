@@ -376,6 +376,8 @@ interface PluginBridgeMessage {
   type?: string;
   request_id?: string;
   config?: unknown;
+  account_id?: number;
+  model?: string;
   height?: unknown;
   level?: unknown;
   message?: unknown;
@@ -398,6 +400,7 @@ const uiLoading = ref(false);
 const uiError = ref("");
 const iframeHeight = ref(640);
 const pluginFrameLoaded = ref(false);
+let warmupAbort: AbortController | null = null;
 const pendingBridgeRequests = new Map<string, number>();
 let uiSessionVersion = 0;
 
@@ -590,6 +593,8 @@ function closeConfiguration(): void {
 }
 
 function clearPendingBridgeRequests(): void {
+  warmupAbort?.abort();
+  warmupAbort = null;
   for (const timeout of pendingBridgeRequests.values()) window.clearTimeout(timeout);
   pendingBridgeRequests.clear();
 }
@@ -602,10 +607,10 @@ function handlePluginFrameLoad(): void {
   uiLoading.value = false;
 }
 
-function registerBridgeRequest(requestID: string): void {
+function registerBridgeRequest(requestID: string, timeoutMs: number): void {
   const timeout = window.setTimeout(() => {
     pendingBridgeRequests.delete(requestID);
-  }, 30_000);
+  }, timeoutMs);
   pendingBridgeRequests.set(requestID, timeout);
 }
 
@@ -655,10 +660,12 @@ async function handleBridgeMessage(event: MessageEvent): Promise<void> {
     message.type === "config.save" ||
     message.type === "config.test" ||
     message.type === "plugin.status" ||
-    message.type === "plugin.bps403.clear";
+    message.type === "plugin.bps403.clear" ||
+    message.type === "plugin.bps.warmup.accounts" ||
+    message.type === "plugin.bps.warmup.run";
   if (expectsResponse) {
     if (!requestID || pendingBridgeRequests.has(requestID)) return;
-    registerBridgeRequest(requestID);
+    registerBridgeRequest(requestID, message.type === "plugin.bps.warmup.run" ? 180_000 : 30_000);
   }
 
   try {
@@ -668,7 +675,7 @@ async function handleBridgeMessage(event: MessageEvent): Promise<void> {
         break;
       case "config.load": {
         const config = await adminAPI.plugins.getConfig(configPlugin.value.id);
-        postBridgeResult(message, { ok: true, config });
+        postBridgeResult(message, { ok: true, config, bps_warmup: configPlugin.value?.plugin_key === "local.sub2api.openai-bps-local" });
         break;
       }
       case "config.save": {
@@ -712,6 +719,31 @@ async function handleBridgeMessage(event: MessageEvent): Promise<void> {
         postBridgeResult(message, { ok: true, result });
         break;
       }
+      case "plugin.bps.warmup.accounts":
+      case "plugin.bps.warmup.run": {
+        const installation = configPlugin.value;
+        if (installation.plugin_key !== "local.sub2api.openai-bps-local") throw new Error(t("admin.plugins.bridgeRejected"));
+        if (message.type === "plugin.bps.warmup.accounts") {
+          const accounts = await adminAPI.plugins.bpsWarmupAccounts(installation.id);
+          postBridgeResult(message, { ok: true, accounts });
+          break;
+        }
+        const accountID = message.account_id;
+        const model = message.model;
+        if (warmupAbort || typeof accountID !== "number" || !Number.isSafeInteger(accountID) || accountID <= 0 || typeof model !== "string") throw new Error(t("admin.plugins.bridgeRejected"));
+        const controller = new AbortController();
+        warmupAbort = controller;
+        try {
+          const result = await pluginStepUp.run(() => {
+            if (!pendingBridgeRequests.has(requestID) || controller.signal.aborted || configPlugin.value?.id !== installation.id) throw new Error(t("admin.plugins.bridgeRejected"));
+            return adminAPI.plugins.bpsWarmup(installation.id, accountID, model, controller.signal);
+          });
+          postBridgeResult(message, { ok: true, result });
+        } finally {
+          if (warmupAbort === controller) warmupAbort = null;
+        }
+        break;
+      }
       case "plugin.bps403.clear": {
         const result = await pluginStepUp.run(() =>
           adminAPI.plugins.clearBPS403State(configPlugin.value!.id),
@@ -742,6 +774,7 @@ async function handleBridgeMessage(event: MessageEvent): Promise<void> {
     if (isStepUpBlocked(error)) reportSensitiveActionError(error);
     postBridgeResult(message, {
       ok: false,
+      cancelled: isStepUpCancelled(error),
       error: isStepUpCancelled(error) ? t("common.cancel") : errorMessage(error),
     });
   }

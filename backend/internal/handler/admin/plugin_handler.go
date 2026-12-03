@@ -199,6 +199,39 @@ func (h *PluginHandler) Status(c *gin.Context) {
 	response.Success(c, result)
 }
 
+func (h *PluginHandler) BPSWarmupAccounts(c *gin.Context) {
+	id, ok := pluginIDParam(c)
+	if !ok {
+		return
+	}
+	accounts, err := h.manager.BPSWarmupAccounts(c.Request.Context(), id)
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	response.Success(c, accounts)
+}
+
+func (h *PluginHandler) BPSWarmup(c *gin.Context) {
+	id, ok := pluginIDParam(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		AccountID int64  `json:"account_id" binding:"required,gt=0"`
+		Model     string `json:"model" binding:"required,max=128"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		response.BadRequest(c, "账号或模型无效")
+		return
+	}
+	if err := h.manager.BPSWarmup(c.Request.Context(), id, input.AccountID, input.Model); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	response.Success(c, gin.H{"completed": true})
+}
+
 func (h *PluginHandler) ClearBPS403State(c *gin.Context) {
 	id, ok := pluginIDParam(c)
 	if !ok {

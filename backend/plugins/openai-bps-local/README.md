@@ -1,6 +1,6 @@
 # Sub2API BPS 传输插件
 
-`local.sub2api.openai-bps-local` 0.2.6 将已绑定 OpenAI OAuth 账号的 Responses 请求发送到 ChatGPT Excel / Basispoints。协议行为参考 [cpr-plugin-bps v0.2.5](https://github.com/LanQin996/cpr-plugin-bps/tree/e66faa44f503164044e31385ad5e712f8e1083e2)，Go 实现沿用项目中已有的 bps-local 移植。Sub2API 负责账号调度、密钥权限、令牌刷新与用量统计。
+`local.sub2api.openai-bps-local` 0.2.7 将已绑定 OpenAI OAuth 账号的 Responses 请求发送到 ChatGPT Excel / Basispoints。协议行为参考 [cpr-plugin-bps v0.2.5](https://github.com/LanQin996/cpr-plugin-bps/tree/e66faa44f503164044e31385ad5e712f8e1083e2)，Go 实现沿用项目中已有的 bps-local 移植。Sub2API 负责账号调度、密钥权限、令牌刷新与用量统计。
 
 ## 安装与使用
 
@@ -14,6 +14,12 @@
 ```json
 {"model":"gpt-6.2-sol","input":"只回复 OK","reasoning":{"effort":"max"},"stream":true}
 ```
+
+## 手动账号预热
+
+安装本分支的 Sub2API 后端和管理前端，上传签名插件并启用。打开插件配置中的「账号预热」，加载已绑定账号，勾选需要预热的账号，填写有权使用的模型 ID 和每账号请求数，再点击「开始预热」。默认每账号一次，可选 1–100 次。旧宿主仍可使用原有传输功能。
+
+每次会消耗账号额度，消息固定为 `hi`，推理强度为 `low`。只有所选账号返回 `completed` 才计数。配置页依次发送请求，间隔 3 秒，显示每个账号完成数。某个账号失败即停止该账号，之后处理其他选中账号。点击「停止后续请求」会等当前请求结束；关闭配置页也会停止后续请求。每次运行的进度仅在当前页面保留。
 
 ## 支持范围
 
@@ -35,6 +41,6 @@ go test -race ./...
 TARGETS=linux-amd64,linux-arm64,darwin-arm64 SIGNING_KEY=/path/to/ed25519.pem KEY_ID=local-bps-transport ./build.sh
 ```
 
-产物为 `dist/openai-bps-local-0.2.6.s2plugin`。`SIGNING_KEY` 支持 PKCS#8 Ed25519 私钥。包内附有 CPR 的 MIT 许可证及 [bps-local 的许可与归属说明](ui/licenses/bps-local.txt)。
+产物为 `dist/openai-bps-local-0.2.7.s2plugin`。`SIGNING_KEY` 支持 PKCS#8 Ed25519 私钥。包内附有 CPR 的 MIT 许可证及 [bps-local 的许可与归属说明](ui/licenses/bps-local.txt)。
 
 在 `backend` 目录可以通过 `SUB2API_BPS_TEST_PACKAGE` 指定含本机架构的安装包，`SUB2API_BPS_TEST_PUBLIC_KEY` 指定发布者 `local-bps-transport` 的公钥，再执行 `go test ./internal/service -run '^TestBPSPackageRuntime$'`，验证安装、签名、真实插件进程握手、配置和本地拒绝路径。协议测试使用模拟上游。

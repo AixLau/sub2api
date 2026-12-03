@@ -150,6 +150,23 @@ export async function status(id: number): Promise<PluginStatusResult> {
   return data
 }
 
+export interface BPSWarmupAccount {
+  id: number
+  name: string
+  schedulable: boolean
+}
+
+export async function bpsWarmupAccounts(id: number): Promise<BPSWarmupAccount[]> {
+  const { data } = await apiClient.get<BPSWarmupAccount[]>(`/admin/plugins/${id}/bps-warmup/accounts`)
+  return data
+}
+
+export async function bpsWarmup(id: number, accountID: number, model: string, signal: AbortSignal): Promise<{completed: boolean}> {
+  const { data } = await apiClient.post<{completed: boolean}>(`/admin/plugins/${id}/bps-warmup`,
+    { account_id: accountID, model }, { timeout: 95_000, signal })
+  return data
+}
+
 export async function clearBPS403State(id: number): Promise<{ cleared: number }> {
   const { data } = await apiClient.post<{ cleared: number }>(`/admin/plugins/${id}/bps-403/clear`)
   return data
@@ -171,5 +188,7 @@ export default {
   test,
   status,
   clearBPS403State,
+  bpsWarmupAccounts,
+  bpsWarmup,
   createUISession
 }

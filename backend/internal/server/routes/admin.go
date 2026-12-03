@@ -827,6 +827,8 @@ func registerPluginRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAut
 		plugins.DELETE("/:id", gin.HandlerFunc(stepUpAuth), h.Admin.Plugin.Delete)
 		plugins.GET("/:id/config", h.Admin.Plugin.GetConfig)
 		plugins.GET("/:id/status", h.Admin.Plugin.Status)
+		plugins.GET("/:id/bps-warmup/accounts", h.Admin.Plugin.BPSWarmupAccounts)
+		plugins.POST("/:id/bps-warmup", gin.HandlerFunc(stepUpAuth), h.Admin.Plugin.BPSWarmup)
 		plugins.POST("/:id/bps-403/clear", gin.HandlerFunc(stepUpAuth), h.Admin.Plugin.ClearBPS403State)
 		plugins.PUT("/:id/config", gin.HandlerFunc(stepUpAuth), h.Admin.Plugin.SaveConfig)
 		plugins.POST("/:id/test", gin.HandlerFunc(stepUpAuth), h.Admin.Plugin.Test)

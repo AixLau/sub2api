@@ -66,6 +66,7 @@ type PluginManager struct {
 	// 通过 SetAccountDirectory 在启动装配阶段注入，为 nil 时插件拿不到该能力。
 	accountDirectory PluginAccountDirectory
 
+	bpsWarmups         sync.Map // account ID -> in-flight manual BPS generation
 	operationMu        sync.Mutex
 	mu                 sync.Mutex
 	runtimes           map[int64]*pluginRuntime

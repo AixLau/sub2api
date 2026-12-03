@@ -41,6 +41,7 @@
   async function load() {
     var result = await bridge.request("config.load");
     setConfig(result.config || {});
+    window.configureBPSWarmup(result.bps_warmup === true);
     await refreshStatus();
   }
   async function refreshStatus() {
