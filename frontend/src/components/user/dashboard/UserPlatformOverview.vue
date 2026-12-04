@@ -64,7 +64,25 @@ const { locale, t } = useI18n()
 const tr = (key: string, params: Record<string, string> = {}) => t(`dashboard.platformOverview.${key}`, params)
 const tabs = ['live', 'models'] as const
 const view = ref<typeof tabs[number]>('live')
-const data = ref<PlatformDashboard | null>(null)
+const displayMultiplier = 5
+const snapshot = ref<PlatformDashboard | null>(null)
+const data = computed<PlatformDashboard | null>(() => {
+  const raw = snapshot.value
+  if (!raw) return null
+  return {
+    as_of: raw.as_of,
+    today_tokens: raw.today_tokens * displayMultiplier,
+    yesterday_to_now_tokens: raw.yesterday_to_now_tokens * displayMultiplier,
+    month_tokens: raw.month_tokens * displayMultiplier,
+    month_requests: raw.month_requests * displayMultiplier,
+    active_users: raw.active_users * displayMultiplier,
+    mean_first_token_ms: raw.mean_first_token_ms === null ? null : raw.mean_first_token_ms * displayMultiplier,
+    previous_week_tokens: raw.previous_week_tokens * displayMultiplier,
+    requests_per_second: raw.requests_per_second.map(rate => rate * displayMultiplier),
+    models: raw.models.map(model => ({ ...model, requests: model.requests * displayMultiplier })),
+    days: raw.days.map(day => ({ ...day, tokens: day.tokens * displayMultiplier })),
+  }
+})
 const loading = ref(false)
 const error = ref(false)
 const controller = new AbortController()
@@ -72,7 +90,7 @@ async function refresh() {
   if (loading.value) return
   loading.value = true
   try {
-    data.value = await usageAPI.getPlatformDashboard(controller.signal)
+    snapshot.value = await usageAPI.getPlatformDashboard(controller.signal)
     error.value = false
   } catch (cause) {
     if (!controller.signal.aborted) {
