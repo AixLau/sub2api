@@ -121,22 +121,23 @@
                 {{ maskApiKey(value) }}
               </code>
               <button
+                type="button"
+                class="btn btn-secondary btn-sm min-h-10 w-20 shrink-0 gap-1.5 px-2 sm:min-h-8 sm:w-28"
                 @click="copyToClipboard(value, row.id)"
-                class="rounded-lg p-1 transition-colors hover:bg-gray-100 dark:hover:bg-dark-700"
-                :class="
-                  copiedKeyId === row.id
-                    ? 'text-green-500'
-                    : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
-                "
-                :title="copiedKeyId === row.id ? t('keys.copied') : t('keys.copyToClipboard')"
               >
                 <Icon
-                  v-if="copiedKeyId === row.id"
-                  name="check"
+                  :name="copiedKeyId === row.id ? 'check' : 'copy'"
                   size="sm"
+                  aria-hidden="true"
+                  class="shrink-0"
+                  :class="{ 'text-green-600 dark:text-green-400': copiedKeyId === row.id }"
                   :stroke-width="2"
                 />
-                <Icon v-else name="clipboard" size="sm" />
+                <span v-if="copiedKeyId === row.id">{{ t('common.copied') }}</span>
+                <template v-else>
+                  <span class="sm:hidden">{{ t('common.copy') }}</span>
+                  <span class="hidden sm:inline">{{ t('keys.copyKey') }}</span>
+                </template>
               </button>
             </div>
           </template>
@@ -1240,6 +1241,7 @@
 
 <script setup lang="ts">
 	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
+import { useTimeoutFn } from '@vueuse/core'
 	import { useI18n } from 'vue-i18n'
 	import { useAppStore } from '@/stores/app'
 	import { useAuthStore } from '@/stores/auth'
@@ -1459,6 +1461,9 @@ const showColumnDropdown = ref(false)
 const pendingCcsRow = ref<ApiKey | null>(null)
 const selectedKey = ref<ApiKey | null>(null)
 const copiedKeyId = ref<number | null>(null)
+const { start: resetCopiedKeyAfterDelay } = useTimeoutFn(() => {
+  copiedKeyId.value = null
+}, 1500, { immediate: false })
 const groupSelectorKeyId = ref<number | null>(null)
 const publicSettings = ref<PublicSettings | null>(null)
 const dropdownRef = ref<HTMLElement | null>(null)
@@ -1650,12 +1655,10 @@ const filteredGroupOptions = computed(() => {
 })
 
 const copyToClipboard = async (text: string, keyId: number) => {
-  const success = await clipboardCopy(text, t('keys.copied'))
+  const success = await clipboardCopy(text, t('keys.keyCopiedToClipboard'))
   if (success) {
     copiedKeyId.value = keyId
-    setTimeout(() => {
-      copiedKeyId.value = null
-    }, 800)
+    resetCopiedKeyAfterDelay()
   }
 }
 

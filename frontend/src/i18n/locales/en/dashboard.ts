@@ -161,6 +161,8 @@ export default {
     searchGroup: 'Search groups...',
     noGroupFound: 'No groups found',
     created: 'Created',
+    copyKey: 'Copy key',
+    keyCopiedToClipboard: 'Full API key copied to clipboard',
     copyToClipboard: 'Copy to clipboard',
     copied: 'Copied!',
     importToCcSwitch: 'Import to CCS',

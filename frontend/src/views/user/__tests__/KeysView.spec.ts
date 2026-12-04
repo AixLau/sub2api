@@ -36,6 +36,8 @@ const {
 
 const messages: Record<string, string> = {
   'common.actions': 'Actions',
+  'common.copied': 'Copied',
+  'common.copy': 'Copy',
   'common.name': 'Name',
   'common.refresh': 'Refresh',
   'common.status': 'Status',
@@ -43,11 +45,13 @@ const messages: Record<string, string> = {
   'keys.allGroups': 'All Groups',
   'keys.allStatus': 'All Status',
   'keys.columnSettings': 'Column Settings',
+  'keys.copyKey': 'Copy key',
   'keys.createKey': 'Create API Key',
   'keys.created': 'Created',
   'keys.expiresAt': 'Expires',
   'keys.group': 'Group',
   'keys.id': 'ID',
+  'keys.keyCopiedToClipboard': 'Full API key copied to clipboard',
   'keys.currentConcurrency': 'Current Concurrency',
   'keys.lastUsedAt': 'Last Used',
   'keys.lastUsedIP': 'Last Used IP',
@@ -185,6 +189,9 @@ const DataTableStub = {
           <slot name="cell-id" :value="row.id" :row="row" />
         </div>
         <slot name="cell-name" :value="row.name" :row="row" />
+        <div data-test="key-cell">
+          <slot name="cell-key" :value="row.key" :row="row" />
+        </div>
         <slot name="cell-actions" :row="row" />
         <div data-test="current-concurrency">
           <slot name="cell-current_concurrency" :value="row.current_concurrency" :row="row" />
@@ -313,6 +320,61 @@ describe('user KeysView column settings', () => {
     getUserGroupRates.mockResolvedValue({})
     isCurrentStep.mockReturnValue(false)
     createKey.mockResolvedValue(createApiKey())
+  })
+
+  it('shows a labeled action and copies the complete key while displaying only the masked key', async () => {
+    copyToClipboard.mockResolvedValue(true)
+    const wrapper = await mountView()
+    const cell = wrapper.get('[data-test="key-cell"]')
+    const button = cell.get('button')
+
+    expect(cell.get('code').text()).toBe('sk-t***')
+    expect(button.text()).toContain('Copy key')
+
+    await button.trigger('click')
+
+    expect(copyToClipboard).toHaveBeenCalledWith('sk-test-key', 'Full API key copied to clipboard')
+    expect(button.text()).toContain('Copied')
+    expect(cell.text()).not.toContain('sk-test-key')
+    wrapper.unmount()
+  })
+
+  it('gives the latest copied row a full feedback interval after rapid copies', async () => {
+    const first = createApiKey()
+    const second = { ...first, id: 2, key: 'sk-second-test-key' }
+    listKeys.mockResolvedValue({ items: [first, second], total: 2, page: 1, page_size: 20, pages: 1 })
+    copyToClipboard.mockResolvedValue(true)
+    const wrapper = await mountView()
+    const [firstButton, secondButton] = wrapper.findAll('[data-test="key-cell"] button')
+    vi.useFakeTimers()
+
+    try {
+      await firstButton.trigger('click')
+      expect(firstButton.text()).toContain('Copied')
+      await vi.advanceTimersByTimeAsync(750)
+      await secondButton.trigger('click')
+
+      expect(firstButton.text()).toContain('Copy key')
+      await vi.advanceTimersByTimeAsync(750)
+      expect(secondButton.text()).toContain('Copied')
+      await vi.advanceTimersByTimeAsync(750)
+      expect(secondButton.text()).toContain('Copy key')
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the copy action available when copying fails', async () => {
+    copyToClipboard.mockResolvedValue(false)
+    const wrapper = await mountView()
+    const button = wrapper.get('[data-test="key-cell"] button')
+
+    await button.trigger('click')
+
+    expect(button.text()).toContain('Copy key')
+    expect(button.text()).not.toContain('Copied')
+    wrapper.unmount()
   })
 
   it('celebrates exactly once after a new user creates the first API key', async () => {

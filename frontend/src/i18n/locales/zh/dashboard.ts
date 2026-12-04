@@ -161,6 +161,8 @@ export default {
     searchGroup: '搜索分组...',
     noGroupFound: '未找到匹配的分组',
     created: '创建时间',
+    copyKey: '复制密钥',
+    keyCopiedToClipboard: '完整 API 密钥已复制到剪贴板',
     copyToClipboard: '复制到剪贴板',
     copied: '已复制！',
     importToCcSwitch: '导入到 CCS',
