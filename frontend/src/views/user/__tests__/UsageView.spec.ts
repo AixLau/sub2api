@@ -34,15 +34,8 @@ const messages: Record<string, string> = {
   'admin.dashboard.timeRange': 'Time range',
   'admin.users.columnSettings': 'Columns',
   'admin.usage.group': 'Group',
-  'admin.usage.billingType': 'Billing type',
   'admin.usage.billingMode': 'Billing mode',
-  'admin.usage.allTypes': 'All types',
-  'admin.usage.allBillingTypes': 'All billing types',
-  'admin.usage.billingTypeBalance': 'Balance',
-  'admin.usage.billingTypeSubscription': 'Subscription',
-  'admin.usage.allBillingModes': 'All billing modes',
   'admin.usage.billingModeToken': 'Token',
-  'admin.usage.billingModePerRequest': 'Per request',
   'admin.usage.billingModeImage': 'Image',
   'admin.usage.allGroups': 'All groups',
   'admin.usage.allModels': 'All models',
@@ -53,12 +46,6 @@ const messages: Record<string, string> = {
   'usage.apiKeyFilter': 'API Key',
   'usage.model': 'Model',
   'usage.type': 'Type',
-  'usage.ws': 'WS',
-  'usage.stream': 'Stream',
-  'usage.sync': 'Sync',
-  'usage.compactionFilter': 'Request Kind',
-  'usage.allCompactionTypes': 'All Requests',
-  'usage.compactionOnly': 'Compaction Only',
   'usage.exporting': 'Exporting',
   'usage.exportCsv': 'Export CSV',
   'usage.failedToLoad': 'Failed to load',
@@ -86,14 +73,10 @@ vi.mock('@/api', () => ({
   },
 }))
 
-const appStoreState = vi.hoisted(() => ({
-  cachedPublicSettings: { allow_user_view_error_requests: true } as Record<string, unknown>,
-}))
-
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
     showError, showWarning, showSuccess, showInfo,
-    cachedPublicSettings: appStoreState.cachedPublicSettings,
+    cachedPublicSettings: { allow_user_view_error_requests: true },
   }),
 }))
 
@@ -509,13 +492,38 @@ describe('user UsageView', () => {
     expect(wrapper.find('[data-usage-dashboard="summary"]').exists()).toBe(true)
     expect(wrapper.find('[data-usage-dashboard="controls"]').exists()).toBe(true)
     expect(wrapper.find('[data-usage-dashboard="analytics"]').exists()).toBe(false)
-    expect(wrapper.find('[data-usage-dashboard="records"]').exists()).toBe(true)
+    expect(wrapper.findComponent(UsageTable).exists()).toBe(true)
+  })
+
+  it('groups the date range with the API key, model, and group filters', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+
+    const controls = wrapper.get('[data-usage-dashboard="controls"]')
+    expect(controls.findAll('.input-label').map((label) => label.text())).toEqual([
+      'Time range', 'API Key', 'Model', 'Group',
+    ])
+    expect(controls.findComponent(DateRangePicker).exists()).toBe(true)
+    expect(controls.findAllComponents(Select)).toHaveLength(3)
+
+    for (const request of [query, getStats, getDashboardModels]) {
+      const [params] = request.mock.lastCall!
+      for (const field of ['request_type', 'stream', 'native_compaction_v2', 'billing_type', 'billing_mode']) {
+        expect(params).not.toHaveProperty(field)
+      }
+    }
+    wrapper.unmount()
   })
 
   it('exports csv with current filters and without admin-only fields', async () => {
     const wrapper = mountUsageView()
     await flushPromises()
-    ;(wrapper.vm as any).filters.native_compaction_v2 = true
+    const modelSelect = wrapper.findAllComponents(Select).find((select) =>
+      select.props('options').some((option: SelectOption) => option.label === 'All models')
+    )!
+    modelSelect.vm.$emit('update:modelValue', usageLog.model)
+    modelSelect.vm.$emit('change', usageLog.model)
+    await flushPromises()
 
     let exportedBlob: Blob | null = null
     let csvContent = ''
@@ -540,7 +548,7 @@ describe('user UsageView', () => {
       page_size: 1000,
       sort_by: 'created_at',
       sort_order: 'desc',
-      native_compaction_v2: true,
+      model: usageLog.model,
     }))
     expect(clickSpy).toHaveBeenCalled()
     expect(showSuccess).toHaveBeenCalled()
@@ -737,37 +745,5 @@ describe('user UsageView', () => {
     window.URL.revokeObjectURL = originalRevokeObjectURL
     vi.unstubAllGlobals()
     clickSpy.mockRestore()
-  })
-})
-
-describe('UsageView subscription feature flag', () => {
-  afterEach(() => {
-    appStoreState.cachedPublicSettings = { allow_user_view_error_requests: true }
-  })
-
-  function billingTypeSelect(wrapper: ReturnType<typeof mountUsageView>) {
-    return wrapper.findAllComponents(Select).find((select) =>
-      select.props('options').some((option: SelectOption) => option.label === 'Subscription')
-    )
-  }
-
-  it('offers the balance / subscription billing-type filter by default', async () => {
-    const wrapper = mountUsageView()
-    await flushPromises()
-
-    expect(billingTypeSelect(wrapper)).toBeDefined()
-    expect(wrapper.text()).toContain('Billing type')
-    wrapper.unmount()
-  })
-
-  it('hides the billing-type filter entirely when subscriptions are disabled', async () => {
-    appStoreState.cachedPublicSettings = { allow_user_view_error_requests: true, subscription_enabled: false }
-
-    const wrapper = mountUsageView()
-    await flushPromises()
-
-    expect(billingTypeSelect(wrapper)).toBeUndefined()
-    expect(wrapper.text()).not.toContain('Billing type')
-    wrapper.unmount()
   })
 })
