@@ -9,7 +9,9 @@ vi.mock('@/api/usage', () => ({ usageAPI: { getPlatformDashboard: vi.fn() } }))
 const snapshot: PlatformDashboard = {
   as_of: '2026-12-04T16:00:00Z', today_tokens: 3000, yesterday_to_now_tokens: 2000,
   month_tokens: 5000, month_requests: 4, active_users: 2, mean_first_token_ms: null,
-  requests_per_second: [0, 0.2, 1.4], previous_week_tokens: 14,
+  hourly_requests: Array.from({ length: 24 }, (_, i) => ({
+    start: new Date(Date.UTC(2026, 11, 3, 16+i)).toISOString(), requests: i,
+  })), previous_week_tokens: 14,
   models: [{ family: 'claude', requests: 3 }, {family:'other', requests:1}],
   days: [27,28,29,30,1,2,3].map((day,i) => ({ date:`2026-${day>3?'11':'12'}-${String(day).padStart(2,'0')}`,tokens:i+1 }))
 }
@@ -22,11 +24,17 @@ describe('platform overview', () => {
     vi.mocked(usageAPI.getPlatformDashboard).mockResolvedValue(snapshot)
     const wrapper=render();await flushPromises()
     expect(wrapper.get('.today .total').text()).toBe('15,000')
-    expect(wrapper.get('.rate strong').text()).toBe('7')
+    expect(wrapper.get('.rate strong').text()).toBe('115')
+    expect(wrapper.get('.rate h3').text()).toContain('近 24 小时')
+    expect(wrapper.get('.rate').text()).not.toContain('次/秒')
+    expect(wrapper.findAll('.hour-hits button')).toHaveLength(24)
+    expect(wrapper.findAll('.hour-ticks span').map(el => el.text())).toEqual(['16:00', '04:00', '15:00'])
+    await wrapper.findAll('.hour-hits button')[3].trigger('focus')
+    expect(wrapper.get('.hour-tooltip').text()).toBe('12-03 19:00 · 15 次')
     expect(wrapper.get('.today .comparison').text()).toContain('+50%')
     expect(wrapper.get('.week-summary').text()).toContain('+100%')
     expect(wrapper.get('.weekly-panel h2').text()).toBe('近 7 天全站用量')
-    expect(wrapper.get('.axis span').text()).toBe('7')
+    expect(wrapper.get('.axis span').text()).toBe('115')
     expect(wrapper.findAll('.column b').map(el => Number(el.text()))).toEqual([5, 10, 15, 20, 25, 30, 35])
     expect(wrapper.get('.bars li').attributes('title')).toContain('5 Token')
     expect(wrapper.findAll('.month-stats b').map(el => el.text())).toEqual(['2.5万', '20', '10', '—'])
@@ -39,7 +47,7 @@ describe('platform overview', () => {
     expect(wrapper.get('.today .total').text()).toBe('15,000')
     wrapper.unmount()
   })
-  it('scales a fresh snapshot once, before unit selection and latency formatting', async () => {
+  it('scales usage once across refreshes and displays the measured first-token latency', async () => {
     const raw = { ...snapshot, mean_first_token_ms: 240, previous_week_tokens: 3000,
       days: snapshot.days.map(day => ({ ...day, tokens: 500 })) }
     vi.mocked(usageAPI.getPlatformDashboard).mockResolvedValue(raw)
@@ -49,7 +57,7 @@ describe('platform overview', () => {
     expect(wrapper.get('.week-summary .value-line').attributes('title')).toBe('17,500')
     expect(wrapper.get('.weekly-panel .total').text()).toBe('1.75')
     expect(wrapper.get('.weekly-panel figcaption').text()).toContain('万 Token')
-    expect(wrapper.get('.month-stats').text()).toContain('1.2s')
+    expect(wrapper.get('.month-stats > div:last-child b').text()).toBe('0.24s')
     expect(raw.days[0].tokens).toBe(500)
     wrapper.unmount()
   })

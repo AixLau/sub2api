@@ -73,29 +73,41 @@ func (r *usageLogRepository) GetPlatformHistory(ctx context.Context, midnight ti
 
 func (r *usageLogRepository) GetPlatformLive(ctx context.Context, now time.Time) (*usagestats.PlatformLive, error) {
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	stats := &usagestats.PlatformLive{AsOf: now, RequestsPerSecond: make([]float64, 24)}
-	const totals = `SELECT coalesce(sum(tokens) FILTER (WHERE created_at >= $3),0),coalesce(sum(tokens) FILTER (WHERE created_at < $2),0)
- FROM (SELECT created_at,input_tokens::bigint + output_tokens + cache_creation_tokens + cache_read_tokens AS tokens FROM usage_logs
- WHERE source='gateway' AND ((created_at >= $1 AND created_at < $2) OR (created_at >= $3 AND created_at < $4))) usage`
-	if err := scanSingleRow(ctx, r.sql, totals, []any{midnight.AddDate(0, 0, -1), now.AddDate(0, 0, -1), midnight, now}, &stats.TodayTokens, &stats.YesterdayToNowTokens); err != nil {
-		return nil, err
+	// Subtract the local sub-hour portion so half-hour time zones and the two
+	// occurrences of a repeated DST hour retain their actual UTC offsets.
+	elapsed := time.Duration(now.Minute())*time.Minute + time.Duration(now.Second())*time.Second + time.Duration(now.Nanosecond())
+	end := now.Add(-elapsed)
+	start := end.Add(-24 * time.Hour)
+	stats := &usagestats.PlatformLive{AsOf: now, HourlyRequests: make([]usagestats.PlatformRequestHour, 24)}
+	for i := range stats.HourlyRequests {
+		stats.HourlyRequests[i].Start = start.Add(time.Duration(i) * time.Hour)
 	}
-	end := now.Truncate(5 * time.Second)
-	start := end.Add(-2 * time.Minute)
-	const rates = `SELECT floor(extract(epoch FROM (created_at - $1::timestamptz))/5)::int,count(*) FROM usage_logs
- WHERE source='gateway' AND created_at >= $1 AND created_at < $2 GROUP BY 1`
-	rows, err := r.sql.QueryContext(ctx, rates, start, end)
+
+	// One range scan serves both the hourly counts and today's like-for-like token comparison.
+	const query = `SELECT CASE WHEN created_at >= $1 AND created_at < $2
+		THEN floor(extract(epoch FROM (created_at - $1::timestamptz))/3600)::int ELSE -1 END AS bucket,
+		count(*),
+		coalesce(sum(tokens) FILTER (WHERE created_at >= $3),0),
+		coalesce(sum(tokens) FILTER (WHERE created_at >= $4 AND created_at < $5),0)
+	FROM (SELECT created_at, input_tokens::bigint + output_tokens + cache_creation_tokens + cache_read_tokens AS tokens
+		FROM usage_logs WHERE source='gateway' AND created_at >= least($1::timestamptz,$4::timestamptz) AND created_at < $6) usage
+	GROUP BY 1`
+	rows, err := r.sql.QueryContext(ctx, query, start, end, midnight, midnight.AddDate(0, 0, -1), now.AddDate(0, 0, -1), now)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var index int
-		var count int64
-		if err := rows.Scan(&index, &count); err != nil {
+		var requests, today, yesterday int64
+		if err := rows.Scan(&index, &requests, &today, &yesterday); err != nil {
 			return nil, err
 		}
-		stats.RequestsPerSecond[index] = float64(count) / 5
+		if index >= 0 {
+			stats.HourlyRequests[index].Requests = requests
+		}
+		stats.TodayTokens += today
+		stats.YesterdayToNowTokens += yesterday
 	}
 	return stats, rows.Err()
 }

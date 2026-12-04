@@ -29,7 +29,8 @@ func verifyPlatformReporting(t *testing.T, db *sql.DB) {
 	loc, err := time.LoadLocation("Asia/Shanghai")
 	require.NoError(t, err)
 	day := time.Date(2026, 12, 4, 0, 0, 0, 0, loc)
-	now := day.Add(12 * time.Hour)
+	hour := day.Add(12 * time.Hour)
+	now := hour.Add(17 * time.Minute)
 	repo := &usageLogRepository{sql: tx}
 	empty, err := repo.GetPlatformHistory(ctx, day)
 	require.NoError(t, err)
@@ -48,7 +49,9 @@ func verifyPlatformReporting(t *testing.T, db *sql.DB) {
 	insert(now.AddDate(0, 0, -1), 2, "gateway", "gemini-3", 300)
 	insert(day.Add(-time.Microsecond), 2, "account_test", "private", 500)
 	insert(day, 2, "gateway", "gpt-6.2-astra", nil)
-	insert(now.Add(-time.Second*2), 3, "gateway", "local", nil)
+	insert(hour.Add(-time.Hour), 3, "gateway", "local", nil)
+	insert(hour.Add(-time.Second), 3, "gateway", "local", nil)
+	insert(hour, 3, "gateway", "current-hour", nil)
 	insert(now, 2, "gateway", "excluded-at-end", nil)
 	history, err := repo.GetPlatformHistory(ctx, day)
 	require.NoError(t, err)
@@ -66,9 +69,22 @@ func verifyPlatformReporting(t *testing.T, db *sql.DB) {
 	require.Len(t, history.Models, 3)
 	live, err := repo.GetPlatformLive(ctx, now)
 	require.NoError(t, err)
-	require.EqualValues(t, 200, live.TodayTokens)
+	require.EqualValues(t, 400, live.TodayTokens)
 	require.EqualValues(t, 100, live.YesterdayToNowTokens)
-	require.Len(t, live.RequestsPerSecond, 24)
-	require.Equal(t, 0.2, live.RequestsPerSecond[23])
-	require.Zero(t, live.RequestsPerSecond[0])
+	require.Len(t, live.HourlyRequests, 24)
+	for i, bucket := range live.HourlyRequests {
+		require.True(t, bucket.Start.Equal(hour.Add(time.Duration(i-24)*time.Hour)))
+		want := int64(0)
+		switch i {
+		case 0, 23:
+			want = 2
+		case 12:
+			want = 1
+		}
+		require.Equal(t, want, bucket.Requests, "bucket %d", i)
+	}
+	// At the next hour boundary, the formerly partial hour enters the chart.
+	next, err := repo.GetPlatformLive(ctx, hour.Add(time.Hour))
+	require.NoError(t, err)
+	require.EqualValues(t, 2, next.HourlyRequests[23].Requests)
 }

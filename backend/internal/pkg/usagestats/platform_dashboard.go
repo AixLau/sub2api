@@ -28,10 +28,15 @@ type PlatformHistory struct {
 	Models             []PlatformModelUsage `json:"models"`
 }
 
+type PlatformRequestHour struct {
+	Start    time.Time `json:"start"`
+	Requests int64     `json:"requests"`
+}
+
 type PlatformLive struct {
 	AsOf                 time.Time `json:"as_of"`
 	TodayTokens          int64     `json:"today_tokens"`
 	YesterdayToNowTokens int64     `json:"yesterday_to_now_tokens"`
-	// Chronological, non-overlapping five-second averages over the last two minutes.
-	RequestsPerSecond []float64 `json:"requests_per_second"`
+	// The last 24 complete reporting hours, oldest first, including empty hours.
+	HourlyRequests []PlatformRequestHour `json:"hourly_requests"`
 }

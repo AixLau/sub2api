@@ -59,7 +59,7 @@ export interface PlatformDashboard {
   as_of: string
   today_tokens: number
   yesterday_to_now_tokens: number
-  requests_per_second: number[]
+  hourly_requests: { start: string; requests: number }[]
   month_tokens: number
   month_requests: number
   active_users: number

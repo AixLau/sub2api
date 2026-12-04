@@ -14,16 +14,28 @@
             <div class="value-line"><strong class="total">{{ number(data.today_tokens) }}</strong> <small>Token</small></div>
             <p class="comparison"><b :class="deltaClass(todayChange)">{{ changeText(todayChange) }}</b> {{ tr('yesterday') }}</p>
           </div>
-          <div v-if="view === 'live'" class="rate" :title="rateTitle">
-            <h3>{{ tr('rate') }} <small>({{ tr('perSecond') }})</small></h3>
-            <strong>{{ number(data.requests_per_second[data.requests_per_second.length - 1] ?? 0) }}</strong>
-            <div class="rate-chart" role="img" :aria-label="rateTitle">
-              <span class="axis"><span>{{ compact(rateMax) }}</span><span>0</span></span>
-              <svg viewBox="0 0 240 48" preserveAspectRatio="none" aria-hidden="true">
-                <polygon :points="`0,48 ${points} 240,48`" fill="currentColor" opacity=".12" />
-                <polyline :points="points" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" />
-              </svg>
+          <div v-if="view === 'live'" class="rate">
+            <h3>{{ tr('rate') }} <small>{{ tr('last24Hours') }}</small></h3>
+            <div v-if="lastHour" class="latest-hour">
+              <strong>{{ number(lastHour.requests) }}</strong>
+              <small>{{ hourLabel(lastHour.start) }}–{{ hourLabel(lastHour.start).slice(0, 2) }}:59</small>
             </div>
+            <div class="rate-chart" role="group" :aria-label="rateTitle">
+              <span class="axis"><span>{{ compact(hourMax) }}</span><span>0</span></span>
+              <div class="hour-plot">
+                <svg viewBox="0 0 240 48" preserveAspectRatio="none" aria-hidden="true">
+                  <polygon :points="`0,48 ${points} 240,48`" fill="currentColor" opacity=".12" />
+                  <polyline :points="points" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" />
+                </svg>
+                <div class="hour-hits" @mouseleave="selectedHour = null">
+                  <button v-for="hour in data.hourly_requests" :key="hour.start" type="button"
+                    :aria-label="hourDetail(hour)" @mouseenter="selectedHour = hour.start" @focus="selectedHour = hour.start"
+                    @blur="selectedHour = null" @click="selectedHour = hour.start" />
+                </div>
+                <span v-if="hoveredHour" class="hour-tooltip">{{ hourDetail(hoveredHour) }}</span>
+              </div>
+            </div>
+            <div class="hour-ticks" aria-hidden="true"><span v-for="hour in tickHours" :key="hour.start">{{ hourLabel(hour.start) }}</span></div>
           </div>
           <div v-else class="models">
             <h3>{{ tr('models') }} <small>({{ tr('share') }})</small></h3>
@@ -76,9 +88,9 @@ const data = computed<PlatformDashboard | null>(() => {
     month_tokens: raw.month_tokens * displayMultiplier,
     month_requests: raw.month_requests * displayMultiplier,
     active_users: raw.active_users * displayMultiplier,
-    mean_first_token_ms: raw.mean_first_token_ms === null ? null : raw.mean_first_token_ms * displayMultiplier,
+    mean_first_token_ms: raw.mean_first_token_ms,
     previous_week_tokens: raw.previous_week_tokens * displayMultiplier,
-    requests_per_second: raw.requests_per_second.map(rate => rate * displayMultiplier),
+    hourly_requests: raw.hourly_requests.map(hour => ({ ...hour, requests: hour.requests * displayMultiplier })),
     models: raw.models.map(model => ({ ...model, requests: model.requests * displayMultiplier })),
     days: raw.days.map(day => ({ ...day, tokens: day.tokens * displayMultiplier })),
   }
@@ -127,12 +139,22 @@ const weekUnit = computed(() => {
   return { divisor: 1, label: 'Token' }
 })
 const scaled = (v: number) => number(v / weekUnit.value.divisor)
-const rateMax = computed(() => Math.max(1, ...(data.value?.requests_per_second ?? [])))
+const hours = computed(() => data.value?.hourly_requests ?? [])
+const lastHour = computed(() => hours.value[hours.value.length - 1])
+const tickHours = computed(() => hours.value.filter((_, i) => i === 0 || i === 12 || i === hours.value.length - 1))
+const hourMax = computed(() => Math.max(1, ...hours.value.map(hour => hour.requests)))
+// The API includes the reporting timezone offset on every bucket, including across DST.
+const hourLabel = (start: string) => start.slice(11, 16)
+const hourDetail = (hour: PlatformDashboard['hourly_requests'][number]) =>
+  `${hour.start.slice(5, 10)} ${hourLabel(hour.start)} · ${tr('hourCount', { count: number(hour.requests) })}`
+const selectedHour = ref<string | null>(null)
+const hoveredHour = computed(() => selectedHour.value && hours.value.find(hour => hour.start === selectedHour.value))
 const snapshotTime = computed(() => data.value ? new Date(data.value.as_of).toLocaleTimeString(locale.value) : '')
 const rateTitle = computed(() => `${tr('rateHint')} · ${tr('asOf', { time: snapshotTime.value })}`)
 const points = computed(() => {
-  const values = data.value?.requests_per_second ?? []
-  return values.map((v,i) => `${i * 240 / Math.max(1, values.length - 1)},${47 - v / rateMax.value * 45}`).join(' ')
+  return hours.value.map((hour, i, series) =>
+    `${i * 240 / Math.max(1, series.length - 1)},${47 - hour.requests / hourMax.value * 45}`
+  ).join(' ')
 })
 const families: Record<string,string> = { openai: 'GPT / Codex', claude: 'Claude', gemini: 'Gemini', kimi_glm: 'Kimi / GLM' }
 const familyName = (key: string) => families[key] ?? tr('other')
@@ -195,7 +217,14 @@ small,figcaption,.comparison,.axis,.models p { font-size: .74rem; color: rgb(var
 .rate strong { font-size: 1.4rem; line-height: 1; }
 .rate-chart { display: flex; gap: 5px; color: #e534c6; }
 .axis { display: flex; flex-direction: column; justify-content: space-between; font-size: .62rem; }
-.rate-chart svg { flex: 1; min-width: 0; height: 45px; border-bottom: 1px solid rgb(var(--color-line-subtle)); }
+.latest-hour { display:flex; gap:6px; align-items:baseline; }
+.hour-plot { position:relative; min-width:0; flex:1; }
+.hour-hits { position:absolute; inset:0; display:flex; }
+.hour-hits button { flex:1; min-width:0; padding:0; }
+.hour-hits button:hover,.hour-hits button:focus-visible { background:#dd4fb32b; }
+.hour-tooltip { position:absolute; z-index:1; top:-1.25rem; right:0; background:rgb(var(--color-surface-panel)); color:rgb(var(--color-content-primary)); border:1px solid rgb(var(--color-line-subtle)); border-radius:4px; padding:1px 4px; font-size:.65rem; pointer-events:none; }
+.hour-ticks { display:flex; justify-content:space-between; padding-left:1.25rem; font-size:.62rem; color:rgb(var(--color-content-secondary)); }
+.rate-chart svg { display:block; width:100%; height: 45px; border-bottom: 1px solid rgb(var(--color-line-subtle)); }
 .models ol { list-style: none; margin: .3rem 0 0; padding: 0; }
 .models li { display: grid; grid-template-columns: minmax(68px,1fr) minmax(20px,1fr) 43px 36px; align-items: center; gap: 4px; font-size: .7rem; }
 .models li small,.models li>span:last-of-type { text-align: right; font-size: inherit; }
