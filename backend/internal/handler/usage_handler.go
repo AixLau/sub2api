@@ -574,6 +574,20 @@ func (h *UsageHandler) DashboardStats(c *gin.Context) {
 	response.Success(c, stats)
 }
 
+// DashboardPlatform exposes only the fixed global aggregates, under user authentication.
+func (h *UsageHandler) DashboardPlatform(c *gin.Context) {
+	if _, ok := middleware2.GetAuthSubjectFromContext(c); !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	stats, err := h.usageService.GetPlatformDashboard(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, stats)
+}
+
 // DashboardActivity returns the contribution-graph data for the current user.
 // GET /api/v1/usage/dashboard/activity
 func (h *UsageHandler) DashboardActivity(c *gin.Context) {

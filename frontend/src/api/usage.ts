@@ -55,6 +55,20 @@ export interface UserDashboardStats {
   by_platform?: PlatformDashboardStats[]
 }
 
+export interface PlatformDashboard {
+  as_of: string
+  today_tokens: number
+  yesterday_to_now_tokens: number
+  requests_per_second: number[]
+  month_tokens: number
+  month_requests: number
+  active_users: number
+  mean_first_token_ms: number | null
+  models: { family: string; requests: number }[]
+  days: { date: string; tokens: number }[]
+  previous_week_tokens: number
+}
+
 export interface UserDashboardActivityDay {
   date: string
   total_tokens: number
@@ -301,6 +315,11 @@ export async function getDashboardStats(): Promise<UserDashboardStats> {
   return data
 }
 
+export async function getPlatformDashboard(signal?: AbortSignal): Promise<PlatformDashboard> {
+  const { data } = await apiClient.get<PlatformDashboard>('/usage/dashboard/platform', { signal })
+  return data
+}
+
 /** Get contribution-graph activity for the current user. */
 export async function getDashboardActivity(): Promise<UserDashboardActivity> {
   const { data } = await apiClient.get<UserDashboardActivity>('/usage/dashboard/activity')
@@ -427,6 +446,7 @@ export const usageAPI = {
   // Dashboard
   getDashboardStats,
   getDashboardActivity,
+  getPlatformDashboard,
   getDashboardTrend,
   getDashboardModels,
   getMyApiKeyDailyUsage,

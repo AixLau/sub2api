@@ -7,7 +7,7 @@
   >
     <div class="user-dashboard-skeleton__stats" aria-hidden="true">
       <div
-        v-for="i in 8"
+        v-for="i in 4"
         :key="i"
         class="user-dashboard-skeleton__surface user-dashboard-skeleton__stat"
       >

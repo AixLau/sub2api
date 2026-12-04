@@ -2,7 +2,6 @@ import { mount, type DOMWrapper } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import UserDashboardCharts from '../UserDashboardCharts.vue'
-import UserDashboardDecorations from '../UserDashboardDecorations.vue'
 import UserDashboardHero from '../UserDashboardHero.vue'
 import UserDashboardQuickActions from '../UserDashboardQuickActions.vue'
 import '@/styles/user-dashboard.css'
@@ -35,11 +34,10 @@ const RouterLinkStub = defineComponent({
 })
 
 const HeroDecorationsHarness = defineComponent({
-  components: { UserDashboardHero, UserDashboardDecorations },
+  components: { UserDashboardHero },
   template: `
     <div class="user-dashboard">
       <UserDashboardHero display-name="demo" />
-      <UserDashboardDecorations />
     </div>
   `,
 })
@@ -59,10 +57,9 @@ function expectDecorativeImage(
 }
 
 describe('dashboard decorative assets', () => {
-  it('keeps all four transparent images out of the accessibility and pointer trees', () => {
+  it('keeps decorative images out of the accessibility and pointer trees', () => {
     const heroWrapper = mount(HeroDecorationsHarness, { attachTo: document.body })
-    const camera = heroWrapper.get<HTMLImageElement>('.user-dashboard__camera-image')
-    const astronaut = heroWrapper.get<HTMLImageElement>('.user-dashboard__astronaut')
+    const banner = heroWrapper.get<HTMLImageElement>('.user-dashboard__hero-art')
 
     const chartsWrapper = mount(UserDashboardCharts, {
       attachTo: document.body,
@@ -97,8 +94,7 @@ describe('dashboard decorative assets', () => {
     })
     const bunny = quickWrapper.get<HTMLImageElement>('[data-testid="dashboard-quick-actions-bunny"] img')
 
-    expectDecorativeImage(camera, '/assets/dashboard/camera-fun.webp', '.user-dashboard__camera-image')
-    expectDecorativeImage(astronaut, '/assets/dashboard/mascot-ai-astronaut.webp', '.user-dashboard__astronaut')
+    expectDecorativeImage(banner, '/assets/dashboard/platform-hero.webp', '.user-dashboard__hero-art')
     expectDecorativeImage(badge, '/assets/dashboard/badge-good-job.webp', '.user-dashboard-charts__badge')
     expectDecorativeImage(bunny, '/assets/dashboard/mascot-game-bunny.webp', '.quick-actions-panel__mascot')
 

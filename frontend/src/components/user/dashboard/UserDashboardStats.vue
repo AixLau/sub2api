@@ -4,7 +4,7 @@
     data-testid="dashboard-stats"
   >
     <template v-for="card in cards" :key="card.id">
-      <div v-if="!card.hidden" class="contents" :data-testid="card.testId">
+      <div class="contents" :data-testid="card.testId">
         <DashboardStatCard
           :title="card.title"
           :value="card.value"
@@ -13,8 +13,6 @@
           :theme="card.theme"
           :accent="card.accent"
           :decorative-chart="card.decorativeChart"
-          :value-class="card.valueClass"
-          :hidden="card.hidden"
         />
       </div>
     </template>
@@ -31,7 +29,6 @@ import type {
 import {
   formatCompactNumber,
   formatCostFixed,
-  formatNumberLocaleString,
 } from '@/utils/format'
 import DashboardStatCard from './DashboardStatCard.vue'
 import type {
@@ -43,8 +40,6 @@ import type {
 
 const props = defineProps<{
   stats: UserStatsType
-  balance: number
-  isSimple: boolean
   activity?: UserDashboardActivity | null
 }>()
 
@@ -60,8 +55,6 @@ interface DashboardCard {
   theme: DashboardStatTheme
   accent?: DashboardStatAccent
   decorativeChart?: DashboardStatDecoration
-  valueClass?: string
-  hidden?: boolean
 }
 
 const cards = computed<DashboardCard[]>(() => {
@@ -73,46 +66,13 @@ const cards = computed<DashboardCard[]>(() => {
 
   return [
     {
-      id: 'balance',
-      testId: 'balance-card',
-      title: t('dashboard.balanceTotal'),
-      value: formatMoney(props.balance, 2),
-      description: t('dashboard.balanceAvailable'),
-      icon: 'dollar',
-      theme: 'pink',
-      decorativeChart: 'wave',
-      hidden: props.isSimple,
-    },
-    {
-      id: 'api-keys',
-      testId: 'api-keys-card',
-      title: t('dashboard.apiKeys'),
-      value: formatMetric(stats.total_api_keys),
-      description: `${formatMetric(stats.active_api_keys)} ${t('common.active')}`,
-      icon: 'key',
-      theme: 'blue',
-      accent: 'description',
-      decorativeChart: 'wave',
-    },
-    {
-      id: 'today-requests',
-      testId: 'today-requests-card',
-      title: t('dashboard.todayRequests'),
-      value: formatMetric(stats.today_requests),
-      description: `${t('common.total')}: ${formatFullNumber(stats.total_requests)}`,
-      icon: 'chart',
-      theme: 'green',
-      decorativeChart: 'bars',
-    },
-    {
       id: 'today-cost',
       testId: 'today-cost-card',
       title: t('dashboard.todayCost'),
       value: `${formatMoney(stats.today_actual_cost, 4)} / ${formatMoney(stats.today_cost, 4)}`,
       description: `${t('common.total')}: ${formatMoney(stats.total_actual_cost, 4)} / ${formatMoney(stats.total_cost, 4)}`,
       icon: 'dollar',
-      theme: 'purple',
-      accent: 'value',
+      theme: 'pink',
       decorativeChart: 'wave',
     },
     {
@@ -147,24 +107,14 @@ const cards = computed<DashboardCard[]>(() => {
       id: 'performance',
       testId: 'performance-card',
       title: t('dashboard.activity.peakDailyTokens'),
-      value: formatTokens(props.activity?.peak_daily_tokens),
-      description: activityStreaks(
-        props.activity?.current_streak_days,
-        props.activity?.longest_streak_days,
-      ),
+      value: props.activity ? formatTokens(props.activity.peak_daily_tokens) : '—',
+      description: props.activity ? activityStreaks(
+        props.activity.current_streak_days,
+        props.activity.longest_streak_days,
+      ) : '',
       icon: 'chart',
       theme: 'violet',
       accent: 'description',
-      decorativeChart: 'wave',
-    },
-    {
-      id: 'average-response',
-      testId: 'average-response-card',
-      title: t('dashboard.avgResponse'),
-      value: formatDuration(stats.average_duration_ms),
-      description: t('dashboard.averageTime'),
-      icon: 'clock',
-      theme: 'rose',
       decorativeChart: 'wave',
     },
   ]
@@ -172,14 +122,6 @@ const cards = computed<DashboardCard[]>(() => {
 
 function finiteNumber(value: number | null | undefined): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
-}
-
-function formatMetric(value: number | null | undefined): string {
-  return formatCompactNumber(finiteNumber(value))
-}
-
-function formatFullNumber(value: number | null | undefined): string {
-  return formatNumberLocaleString(Math.round(finiteNumber(value)))
 }
 
 function formatMoney(value: number | null | undefined, fractionDigits: number): string {
@@ -212,12 +154,5 @@ function activityStreaks(
 
 function formatDays(value: number | null | undefined): string {
   return t('dashboard.activity.days', { count: finiteNumber(value) })
-}
-
-function formatDuration(value: number | null | undefined): string {
-  const milliseconds = Math.max(0, finiteNumber(value))
-  return milliseconds >= 1000
-    ? `${(milliseconds / 1000).toFixed(2)}s`
-    : `${milliseconds.toFixed(0)}ms`
 }
 </script>

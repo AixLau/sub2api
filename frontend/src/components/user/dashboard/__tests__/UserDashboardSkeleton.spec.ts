@@ -8,7 +8,7 @@ describe('UserDashboardSkeleton', () => {
     const root = wrapper.get('[data-testid="user-dashboard-skeleton"]')
 
     expect(root.attributes('aria-busy')).toBe('true')
-    expect(wrapper.findAll('.user-dashboard-skeleton__stat')).toHaveLength(8)
+    expect(wrapper.findAll('.user-dashboard-skeleton__stat')).toHaveLength(4)
     expect(wrapper.find('.user-dashboard-skeleton__filters').exists()).toBe(true)
     expect(wrapper.find('.user-dashboard-skeleton__analysis').exists()).toBe(true)
     expect(wrapper.find('.user-dashboard-skeleton__bottom').exists()).toBe(true)

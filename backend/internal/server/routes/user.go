@@ -129,6 +129,7 @@ func RegisterUserRoutes(
 			usage.GET("/:id", h.Usage.GetByID)
 			usage.GET("/stats", h.Usage.Stats)
 			// User dashboard endpoints
+			usage.GET("/dashboard/platform", h.Usage.DashboardPlatform)
 			usage.GET("/dashboard/stats", h.Usage.DashboardStats)
 			usage.GET("/dashboard/activity", h.Usage.DashboardActivity)
 			usage.GET("/dashboard/trend", h.Usage.DashboardTrend)

@@ -5,6 +5,8 @@
         <UserDashboardDecorations />
         <UserDashboardHero :display-name="displayName" />
 
+        <UserPlatformOverview ref="platformOverview" />
+
         <UserDashboardSkeleton v-if="loading" />
         <div
           v-else-if="stats"
@@ -13,8 +15,6 @@
         >
           <UserDashboardStats
             :stats="stats"
-            :balance="user?.balance || 0"
-            :is-simple="authStore.isSimpleMode"
             :activity="activity"
           />
           <UserDashboardActivity :activity="activity" :loading="loadingActivity" />
@@ -27,7 +27,7 @@
             :models="modelStats"
             @dateRangeChange="loadCharts"
             @granularityChange="loadCharts"
-            @refresh="refreshAll"
+            @refresh="refreshDashboard"
           />
           <div class="user-dashboard__bottom-grid">
             <UserDashboardRecentUsage :data="recentUsage" :loading="loadingUsage" />
@@ -60,6 +60,7 @@ import {
   type UserDashboardStats as UserStatsType,
 } from '@/api/usage'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import UserPlatformOverview from '@/components/user/dashboard/UserPlatformOverview.vue'
 import UserDashboardHero from '@/components/user/dashboard/UserDashboardHero.vue'
 import UserDashboardDecorations from '@/components/user/dashboard/UserDashboardDecorations.vue'
 import UserDashboardSkeleton from '@/components/user/dashboard/UserDashboardSkeleton.vue'
@@ -82,6 +83,7 @@ const displayName = computed(() => {
   if (username) return username
   return user.value?.email?.split('@')[0]?.trim() || ''
 })
+const platformOverview = ref<InstanceType<typeof UserPlatformOverview> | null>(null)
 const stats = ref<UserStatsType | null>(null)
 const activity = ref<UserActivityType | null>(null)
 const loading = ref(true)
@@ -164,6 +166,11 @@ const refreshAll = () => {
   void loadActivity()
   void loadCharts()
   void loadRecent()
+}
+
+const refreshDashboard = () => {
+  refreshAll()
+  void platformOverview.value?.refresh()
 }
 
 onMounted(refreshAll)

@@ -75,8 +75,6 @@ const StatsStub = defineComponent({
   name: 'UserDashboardStats',
   props: {
     stats: { type: Object, required: true },
-    balance: { type: Number, required: true },
-    isSimple: { type: Boolean, required: true },
     activity: { type: Object, default: null },
   },
   template: '<section data-testid="dashboard-stats" />',
@@ -115,6 +113,7 @@ function mountDashboard() {
         AppLayout: { template: '<div><slot /></div>' },
         UserDashboardHero: HeroStub,
         UserDashboardDecorations: { template: '<div data-testid="dashboard-decorations" />' },
+        UserPlatformOverview: { template: '<section data-testid="platform-overview" />', methods: { refresh() {} } },
         UserDashboardStats: StatsStub,
         UserDashboardActivity: ActivityStub,
         UserDashboardCharts: ChartsStub,
@@ -183,8 +182,6 @@ describe('user DashboardView loading lifecycle', () => {
 
     const statsComponent = wrapper.getComponent(StatsStub)
     expect(statsComponent.props('stats')).toEqual(stats)
-    expect(statsComponent.props('balance')).toBe(42)
-    expect(statsComponent.props('isSimple')).toBe(false)
     expect(statsComponent.props('activity')).toEqual(activity)
 
     expect(wrapper.text()).not.toContain('用户管理')

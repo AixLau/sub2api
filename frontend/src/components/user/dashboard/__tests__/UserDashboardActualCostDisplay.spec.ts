@@ -196,8 +196,6 @@ describe('user dashboard cost visibility', () => {
     const wrapper = mount(UserDashboardStats, {
       props: {
         stats: dashboardStats(),
-        balance: 0,
-        isSimple: false,
       },
       global: { stubs: { Icon: IconStub } },
     })
@@ -215,8 +213,6 @@ describe('user dashboard cost visibility', () => {
     const wrapper = mount(UserDashboardStats, {
       props: {
         stats,
-        balance: 0,
-        isSimple: false,
       },
       global: {
         stubs: {
@@ -228,21 +224,6 @@ describe('user dashboard cost visibility', () => {
     expect(wrapper.text()).toContain('6.75B')
   })
 
-  it('uses the reference balance-card labels and pink visual theme', () => {
-    const wrapper = mount(UserDashboardStats, {
-      props: {
-        stats: dashboardStats(),
-        balance: 128.45,
-        isSimple: false,
-      },
-      global: { stubs: { Icon: IconStub } },
-    })
-
-    const balanceCard = wrapper.get('[data-testid="balance-card"]')
-    expect(balanceCard.text()).toContain('Total balance')
-    expect(balanceCard.text()).toContain('Available balance')
-    expect(balanceCard.get('[data-stat-theme="pink"]').classes()).toContain('dashboard-stat-card--pink')
-  })
 
   it('formats peak daily tokens in billions', () => {
     const activity = dashboardActivity({ peak_daily_tokens: 2_500_000_000 })
@@ -250,8 +231,6 @@ describe('user dashboard cost visibility', () => {
     const wrapper = mount(UserDashboardStats, {
       props: {
         stats: dashboardStats(),
-        balance: 0,
-        isSimple: false,
         activity,
       },
       global: { stubs: { Icon: IconStub } },
@@ -264,8 +243,6 @@ describe('user dashboard cost visibility', () => {
     const wrapper = mount(UserDashboardStats, {
       props: {
         stats: dashboardStats(),
-        balance: 0,
-        isSimple: false,
         activity: dashboardActivity(),
       },
       global: { stubs: { Icon: IconStub } },
@@ -280,19 +257,17 @@ describe('user dashboard cost visibility', () => {
     expect(text).not.toContain('TPM')
   })
 
-  it('removes the balance card in simple mode without replacing the real statistic cards', () => {
+  it('shows the four personal statistics from the approved layout', () => {
     const wrapper = mount(UserDashboardStats, {
       props: {
         stats: dashboardStats(),
-        balance: 123.45,
-        isSimple: true,
         activity: dashboardActivity(),
       },
       global: { stubs: { Icon: IconStub } },
     })
 
     expect(wrapper.find('[data-testid="balance-card"]').exists()).toBe(false)
-    expect(wrapper.findAll('[data-testid="stat-card"]')).toHaveLength(7)
+    expect(wrapper.findAll('[data-testid="stat-card"]')).toHaveLength(4)
     expect(wrapper.get('[data-testid="performance-card"]').text()).toContain('800.0K')
   })
 
@@ -300,8 +275,6 @@ describe('user dashboard cost visibility', () => {
     const wrapper = mount(UserDashboardStats, {
       props: {
         stats: dashboardStats(),
-        balance: 0,
-        isSimple: false,
       },
       global: {
         stubs: {
@@ -322,8 +295,6 @@ describe('user dashboard cost visibility', () => {
     const wrapper = mount(UserDashboardStats, {
       props: {
         stats: dashboardStats(),
-        balance: 0,
-        isSimple: false,
       },
       global: { stubs: { Icon: IconStub } },
     })
