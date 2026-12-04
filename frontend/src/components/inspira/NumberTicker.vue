@@ -13,6 +13,8 @@ interface Props {
   value: number
   /** Animation duration in ms */
   duration?: number
+  /** Start at the first value and animate only subsequent updates when false. */
+  animateOnMount?: boolean
   decimalPlaces?: number
   prefix?: string
   suffix?: string
@@ -22,12 +24,13 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   duration: 500,
+  animateOnMount: true,
   decimalPlaces: 0,
   prefix: '',
   suffix: ''
 })
 
-const displayed = ref(0)
+const displayed = ref(props.animateOnMount ? 0 : props.value)
 let rafId: number | null = null
 const { prefersReducedMotion } = usePrefersReducedMotion()
 
@@ -63,6 +66,7 @@ function stopAnimation() {
 
 function animateTo(target: number) {
   stopAnimation()
+  if (displayed.value === target) return
   const canAnimate =
     typeof requestAnimationFrame === 'function' &&
     typeof performance !== 'undefined' &&
@@ -89,7 +93,7 @@ function animateTo(target: number) {
 }
 
 watch([() => props.value, prefersReducedMotion], ([value]) => animateTo(value), {
-  immediate: true
+  immediate: props.animateOnMount
 })
 
 onBeforeUnmount(stopAnimation)

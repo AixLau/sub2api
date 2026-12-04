@@ -11,17 +11,19 @@
         <div class="live-body">
           <div class="today">
             <h3>{{ tr('today') }}</h3>
-            <div class="value-line"><strong class="total">{{ number(data.today_tokens) }}</strong> <small>Token</small></div>
+            <div class="value-line">
+              <strong class="total"><NumberTicker :value="data.today_tokens" :format-fn="integer" :animate-on-mount="false" /></strong>
+              <small>Token</small>
+            </div>
             <p class="comparison"><b :class="deltaClass(todayChange)">{{ changeText(todayChange) }}</b> {{ tr('yesterday') }}</p>
           </div>
           <div v-if="view === 'live'" class="rate">
             <h3>{{ tr('rate') }} <small>{{ tr('last24Hours') }}</small></h3>
-            <div v-if="lastHour" class="latest-hour">
-              <strong>{{ number(lastHour.requests) }}</strong>
-              <small>{{ hourLabel(lastHour.start) }}–{{ hourLabel(lastHour.start).slice(0, 2) }}:59</small>
-            </div>
+            <strong v-if="lastHour" class="latest-hour">
+              <NumberTicker :value="lastHour.requests" :format-fn="integer" :animate-on-mount="false" />
+            </strong>
             <div class="rate-chart" role="group" :aria-label="rateTitle">
-              <span class="axis"><span>{{ compact(hourMax) }}</span><span>0</span></span>
+              <span class="axis" aria-hidden="true">0</span>
               <div class="hour-plot">
                 <svg viewBox="0 0 240 48" preserveAspectRatio="none" aria-hidden="true">
                   <polygon :points="`0,48 ${points} 240,48`" fill="currentColor" opacity=".12" />
@@ -70,6 +72,7 @@ import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import Icon from '@/components/icons/Icon.vue'
+import NumberTicker from '@/components/inspira/NumberTicker.vue'
 import { usageAPI, type PlatformDashboard } from '@/api/usage'
 
 const { locale, t } = useI18n()
@@ -120,6 +123,7 @@ defineExpose({ refresh })
 const formatter = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }))
 const shortFormatter = computed(() => new Intl.NumberFormat(locale.value, { notation: 'compact', maximumFractionDigits: 1 }))
 const number = (n: number) => formatter.value.format(n)
+const integer = (n: number) => number(Math.round(n))
 const compact = (n: number) => shortFormatter.value.format(n)
 const percent = (part: number, total: number) => `${number(total ? part / total * 100 : 0)}%`
 const dateLabel = (iso: string) => iso.slice(5).replace('-', '/')
@@ -216,8 +220,8 @@ small,figcaption,.comparison,.axis,.models p { font-size: .74rem; color: rgb(var
 .rate,.models { border-left: 1px solid rgb(var(--color-line-subtle)); padding-left: 16px; }
 .rate strong { font-size: 1.4rem; line-height: 1; }
 .rate-chart { display: flex; gap: 5px; color: #e534c6; }
-.axis { display: flex; flex-direction: column; justify-content: space-between; font-size: .62rem; }
-.latest-hour { display:flex; gap:6px; align-items:baseline; }
+.axis { align-self: flex-end; font-size: .62rem; }
+.latest-hour { display: block; }
 .hour-plot { position:relative; min-width:0; flex:1; }
 .hour-hits { position:absolute; inset:0; display:flex; }
 .hour-hits button { flex:1; min-width:0; padding:0; }

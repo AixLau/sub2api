@@ -1,7 +1,8 @@
 /**
  * NumberTicker 冒烟测试
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import NumberTicker from '../NumberTicker.vue'
 
@@ -45,6 +46,41 @@ describe('NumberTicker', () => {
     const wrapper = mount(NumberTicker, { props: { value: 100, duration: 0 } })
     await wrapper.setProps({ value: 5000 })
     expect(wrapper.text()).toBe('5,000')
+  })
+
+  it('starts at the first snapshot and animates subsequent increases and decreases', async () => {
+    const frame = vi.fn<(callback: FrameRequestCallback) => number>().mockReturnValue(1)
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    vi.stubGlobal('matchMedia', () => ({ ...media, matches: false }))
+    vi.stubGlobal('requestAnimationFrame', frame)
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000)
+    const wrapper = mount(NumberTicker, { props: { value: 100, animateOnMount: false } })
+    try {
+      expect(wrapper.text()).toBe('100')
+      expect(frame).not.toHaveBeenCalled()
+      await wrapper.setProps({ value: 200 })
+      const runFrame = async (at: number) => {
+        frame.mock.lastCall![0](at)
+        await nextTick()
+      }
+      await runFrame(1250)
+      expect(Number(wrapper.text())).toBeGreaterThan(100)
+      expect(Number(wrapper.text())).toBeLessThan(200)
+      await runFrame(1500)
+      expect(wrapper.text()).toBe('200')
+      clock.mockReturnValue(2000)
+      await wrapper.setProps({ value: 10 })
+      await runFrame(2500)
+      expect(wrapper.text()).toBe('10')
+      frame.mockClear()
+      await wrapper.setProps({ value: 10 })
+      expect(frame).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      clock.mockRestore()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('默认 duration（带动画）下挂载与卸载不抛错', () => {
