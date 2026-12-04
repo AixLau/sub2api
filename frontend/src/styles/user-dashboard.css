@@ -152,18 +152,50 @@
   min-height: clamp(132px, 14vw, 231px);
   padding: 14px var(--dashboard-content-gutter);
 }
-.user-dashboard__hero-art {
+.user-dashboard__hero-scene {
   position: absolute;
   inset: 0 0 0 auto;
   z-index: -1;
   width: 71%;
-  height: 100%;
-  object-fit: cover;
-  object-position: left bottom;
+  overflow: hidden;
+  container-type: size;
   mask-image: linear-gradient(to right,transparent,#000 6%);
   pointer-events: none;
 }
-.dark .user-dashboard__hero-art { filter: brightness(.72); mask-image: linear-gradient(to right,transparent,#000 20%); }
+.user-dashboard__hero-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left bottom;
+}
+.user-dashboard__hero-float {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  /* Match object-fit: cover, so the mask tracks the astronaut in the original artwork. */
+  width: max(100cqw, calc(100cqh * 1040 / 231));
+  aspect-ratio: 1040 / 231;
+  mask-image: linear-gradient(90deg, transparent 18%, #000 22%, #000 45%, transparent 50%);
+}
+.user-dashboard__hero-float img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 34% 55%;
+  animation: dashboard-astronaut-float 12s ease-in-out infinite;
+}
+@keyframes dashboard-astronaut-float {
+  0%, 100% { transform: none; }
+  /* Slight overscan keeps the cropped float ring clear of the clip edge as it rises. */
+  32% { transform: translateY(-4px) rotate(-1deg) scale(1.05); }
+  72% { transform: translateY(3px) rotate(.8deg) scale(1.02); }
+}
+.dark .user-dashboard__hero-scene { filter: brightness(.72); mask-image: linear-gradient(to right,transparent,#000 20%); }
+html.reduce-motion .user-dashboard__hero-float { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .user-dashboard__hero-float { display: none; }
+}
 .user-dashboard__hero-copy { min-width:0; max-width:45%; }
 .user-dashboard__hero-title { font-size:clamp(1.7rem,3vw,3.1rem); font-weight:850; line-height:1.08; overflow-wrap:anywhere; letter-spacing:-.045em; }
 .user-dashboard__hero-subtitle { margin-top:.6rem; font-size:clamp(.8rem,1.15vw,1.1rem); color:rgb(var(--color-content-secondary)); }
@@ -254,6 +286,6 @@
 }
 @media (max-width: 639px) {
   .user-dashboard .user-dashboard__error { flex-direction: column; }
-  .user-dashboard__hero-art { width: 53%; opacity: .85; }
+  .user-dashboard__hero-scene { width: 53%; opacity: .85; }
   .user-dashboard__hero-copy { max-width: 55%; }
 }
