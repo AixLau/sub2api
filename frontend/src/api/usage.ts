@@ -55,11 +55,14 @@ export interface UserDashboardStats {
   by_platform?: PlatformDashboardStats[]
 }
 
-export interface PlatformDashboard {
+export interface PlatformLive {
   as_of: string
   today_tokens: number
   yesterday_to_now_tokens: number
   hourly_requests: { start: string; requests: number }[]
+}
+
+export interface PlatformHistory {
   month_tokens: number
   month_requests: number
   active_users: number
@@ -68,6 +71,8 @@ export interface PlatformDashboard {
   days: { date: string; tokens: number }[]
   previous_week_tokens: number
 }
+
+export type PlatformDashboard = PlatformLive & PlatformHistory
 
 export interface UserDashboardActivityDay {
   date: string
@@ -315,8 +320,13 @@ export async function getDashboardStats(): Promise<UserDashboardStats> {
   return data
 }
 
-export async function getPlatformDashboard(signal?: AbortSignal): Promise<PlatformDashboard> {
-  const { data } = await apiClient.get<PlatformDashboard>('/usage/dashboard/platform', { signal })
+export async function getPlatformLive(signal?: AbortSignal): Promise<PlatformLive> {
+  const { data } = await apiClient.get<PlatformLive>('/usage/dashboard/platform', { params: { section: 'live' }, signal })
+  return data
+}
+
+export async function getPlatformHistory(signal?: AbortSignal): Promise<PlatformHistory> {
+  const { data } = await apiClient.get<PlatformHistory>('/usage/dashboard/platform', { params: { section: 'history' }, signal })
   return data
 }
 
@@ -446,7 +456,8 @@ export const usageAPI = {
   // Dashboard
   getDashboardStats,
   getDashboardActivity,
-  getPlatformDashboard,
+  getPlatformLive,
+  getPlatformHistory,
   getDashboardTrend,
   getDashboardModels,
   getMyApiKeyDailyUsage,

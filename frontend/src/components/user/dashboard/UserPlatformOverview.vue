@@ -1,5 +1,5 @@
 <template>
-  <section class="platform-overview" :aria-label="tr('title')" :aria-busy="loading && !data">
+  <section class="platform-overview" :aria-label="tr('title')">
     <article class="panel live-panel">
       <div class="panel-head">
         <h2><span class="live-icon" aria-hidden="true">∿</span>{{ tr('title') }}</h2>
@@ -7,17 +7,20 @@
           <button v-for="key in tabs" :key="key" type="button" :aria-pressed="view === key" @click="view = key">{{ tr(key) }}</button>
         </div>
       </div>
-      <template v-if="data">
-        <div class="live-body">
-          <div class="today">
+      <div class="live-body">
+          <div v-if="live" class="today">
             <h3>{{ tr('today') }}</h3>
             <div class="value-line">
-              <strong class="total"><NumberTicker :reserve-width="false" :value="data.today_tokens" :format-fn="integer" :animate-on-mount="false" /></strong>
+              <strong class="total"><NumberTicker :reserve-width="false" :value="live.today_tokens" :format-fn="integer" :animate-on-mount="false" /></strong>
               <small>Token</small>
             </div>
             <p class="comparison"><b :class="deltaClass(todayChange)">{{ changeText(todayChange) }}</b> {{ tr('yesterday') }}</p>
           </div>
-          <div v-if="view === 'live'" class="rate">
+          <div v-else-if="!failed.live" class="section-skeleton" :aria-label="t('common.loading')" aria-busy="true">
+            <Skeleton width="45%" height="14px" /><Skeleton width="84%" height="32px" /><Skeleton width="54%" height="12px" />
+          </div>
+          <div v-else class="load-error" role="alert">{{ tr('failed') }} <button @click="loadSection('live')">{{ t('errors.tryAgain') }}</button></div>
+          <div v-if="view === 'live' && live" class="rate">
             <h3>{{ tr('rate') }}</h3>
             <strong v-if="lastHour" class="latest-hour">
               <NumberTicker :value="lastHour.requests" :format-fn="integer" :animate-on-mount="false" />
@@ -30,7 +33,7 @@
                   <polyline :points="points" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" />
                 </svg>
                 <div class="hour-hits" @mouseleave="selectedHour = null">
-                  <button v-for="hour in data.hourly_requests" :key="hour.start" type="button"
+                  <button v-for="hour in live.hourly_requests" :key="hour.start" type="button"
                     :aria-label="hourDetail(hour)" @mouseenter="selectedHour = hour.start" @focus="selectedHour = hour.start"
                     @blur="selectedHour = null" @click="selectedHour = hour.start" />
                 </div>
@@ -39,87 +42,144 @@
             </div>
             <div class="hour-ticks" aria-hidden="true"><span v-for="hour in tickHours" :key="hour.start">{{ hourLabel(hour.start) }}</span></div>
           </div>
-          <div v-else class="models">
+          <div v-else-if="view === 'models' && history" class="models">
             <h3>{{ tr('models') }} <small>({{ tr('share') }})</small></h3>
-            <ol v-if="data.models.length">
-              <li v-for="(item, index) in data.models" :key="item.model" :title="`${item.model} · ${tr('hourCount', { count: number(item.requests) })}`">
+            <ol v-if="history.models.length">
+              <li v-for="(item, index) in history.models" :key="item.model" :title="`${item.model} · ${tr('hourCount', { count: number(item.requests) })}`">
                 <span class="rank-index" aria-hidden="true">{{ index + 1 }}</span>
                 <b class="model-name">{{ item.model }}</b>
-                <span class="track" aria-hidden="true"><i :style="{ width: percent(item.requests, data.models[0].requests) }" /></span>
-                <span class="share">{{ percent(item.requests, data.month_requests) }}</span>
+                <span class="track" aria-hidden="true"><i :style="{ width: percent(item.requests, history.models[0].requests) }" /></span>
+                <span class="share">{{ percent(item.requests, history.month_requests) }}</span>
                 <span class="request-count">{{ tr('hourCount', { count: compact(item.requests) }) }}</span>
               </li>
             </ol>
             <p v-else>{{ tr('empty') }}</p>
           </div>
+          <div v-else-if="!failed[view === 'live' ? 'live' : 'history']" class="section-skeleton" :aria-label="t('common.loading')" aria-busy="true">
+            <Skeleton width="42%" height="14px" /><Skeleton height="48px" />
+          </div>
         </div>
-        <div class="month-stats"><div v-for="item in metrics" :key="item.label"><Icon :name="item.icon" size="md" /><span><b :title="item.value === '—' ? tr('unavailable') : undefined">{{ item.value }}</b><small>{{ tr(item.label) }}</small></span></div></div>
-      </template>
-      <div v-else class="state" :role="error ? 'alert' : 'status'">{{ error ? tr('failed') : t('common.loading') }} <button v-if="error" type="button" @click="refresh">{{ t('errors.tryAgain') }}</button></div>
+        <div v-if="history" class="month-stats"><div v-for="item in metrics" :key="item.label"><Icon :name="item.icon" size="md" /><span><b :title="item.value === '—' ? tr('unavailable') : undefined">{{ item.value }}</b><small>{{ tr(item.label) }}</small></span></div></div>
+        <div v-else-if="!failed.history" class="month-stats" aria-hidden="true"><Skeleton v-for="n in 4" :key="n" width="85%" height="34px" /></div>
     </article>
     <article class="panel weekly-panel">
-      <div class="panel-head"><h2><Icon name="chart" size="md" />{{ tr('weekly') }}</h2><small v-if="data?.days.length">{{ dateLabel(data.days[0].date) }} – {{ dateLabel(data.days[data.days.length - 1].date) }}</small></div>
-      <template v-if="data">
+      <div class="panel-head"><h2><Icon name="chart" size="md" />{{ tr('weekly') }}</h2><small v-if="history?.days.length">{{ dateLabel(history.days[0].date) }} – {{ dateLabel(history.days[history.days.length - 1].date) }}</small></div>
+      <template v-if="history">
         <div class="week-summary"><span class="value-line" :title="number(weekTotal)"><strong class="total">{{ scaled(weekTotal) }}</strong> <small>{{ weekUnit.label }}</small></span><span class="comparison">{{ tr('prior') }} <b :class="deltaClass(weekChange)">{{ changeText(weekChange) }}</b></span></div>
         <figure><figcaption>{{ tr('daily', { unit: weekUnit.label }) }}</figcaption>
-          <ol class="bars"><li v-for="day in data.days" :key="day.date" :title="`${day.date} · ${number(day.tokens)} Token`"><div class="column"><b>{{ scaled(day.tokens) }}</b><i :style="{ height: `${day.tokens / barMax * 66}px` }" /></div><time :datetime="day.date">{{ dateLabel(day.date) }}</time></li></ol>
+          <ol class="bars"><li v-for="day in history.days" :key="day.date" :title="`${day.date} · ${number(day.tokens)} Token`"><div class="column"><b>{{ scaled(day.tokens) }}</b><i :style="{ height: `${day.tokens / barMax * 66}px` }" /></div><time :datetime="day.date">{{ dateLabel(day.date) }}</time></li></ol>
         </figure>
       </template>
-      <div v-else class="state">{{ error ? '—' : t('common.loading') }}</div>
+      <div v-else-if="!failed.history" class="weekly-skeleton section-skeleton" :aria-label="t('common.loading')" aria-busy="true">
+        <Skeleton width="46%" height="28px" /><div class="placeholder-bars" aria-hidden="true"><Skeleton v-for="(h, i) in [42, 56, 48, 63, 75, 52, 68]" :key="i" width="8%" :height="h" /></div>
+      </div>
+      <div v-else class="load-error" role="alert">{{ tr('failed') }} <button @click="loadSection('history')">{{ t('errors.tryAgain') }}</button></div>
     </article>
-    <p v-if="error && data" class="refresh-error" role="status">{{ tr('failed') }} · {{ tr('asOf', { time: snapshotTime }) }} <button type="button" @click="refresh">{{ t('errors.tryAgain') }}</button></p>
+    <p v-if="(failed.live && live) || (failed.history && history)" class="refresh-error" role="status">{{ tr('failed') }} <button type="button" @click="refresh">{{ t('errors.tryAgain') }}</button></p>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
+import Skeleton from '@/components/common/Skeleton.vue'
 import Icon from '@/components/icons/Icon.vue'
 import NumberTicker from '@/components/inspira/NumberTicker.vue'
-import { usageAPI, type PlatformDashboard } from '@/api/usage'
+import { usageAPI, type PlatformHistory, type PlatformLive } from '@/api/usage'
 
 const { locale, t } = useI18n()
 const tr = (key: string, params: Record<string, string> = {}) => t(`dashboard.platformOverview.${key}`, params)
 const tabs = ['live', 'models'] as const
 const view = ref<typeof tabs[number]>('live')
 const displayMultiplier = 5
-const snapshot = ref<PlatformDashboard | null>(null)
-const data = computed<PlatformDashboard | null>(() => {
-  const raw = snapshot.value
-  if (!raw) return null
-  return {
+const live = ref<PlatformLive | null>(null)
+const history = ref<PlatformHistory | null>(null)
+const loading = { live: false, history: false }
+const failed = reactive({ live: false, history: false })
+const controller = new AbortController()
+let historyLoadedAt = 0
+
+// Keep existing rows reactive. Vue only notifies subscribers when an assigned
+// primitive actually changes; an identical poll never replaces the row list.
+function patchRows<T extends object>(target: T[], next: T[]) {
+  next.forEach((row, i) => {
+    if (target[i]) Object.assign(target[i], row)
+    else target.push(row)
+  })
+  if (target.length > next.length) target.splice(next.length)
+}
+
+function updateLive(raw: PlatformLive) {
+  const totals = {
     as_of: raw.as_of,
     today_tokens: raw.today_tokens * displayMultiplier,
     yesterday_to_now_tokens: raw.yesterday_to_now_tokens * displayMultiplier,
+  }
+  const hourly = raw.hourly_requests.map(hour => ({ ...hour, requests: hour.requests * displayMultiplier }))
+  if (!live.value) live.value = { ...totals, hourly_requests: hourly }
+  else {
+    Object.assign(live.value, totals)
+    patchRows(live.value.hourly_requests, hourly)
+  }
+}
+
+function updateHistory(raw: PlatformHistory) {
+  const totals = {
     month_tokens: raw.month_tokens * displayMultiplier,
     month_requests: raw.month_requests * displayMultiplier,
     active_users: raw.active_users * displayMultiplier,
     mean_first_token_ms: raw.mean_first_token_ms,
     previous_week_tokens: raw.previous_week_tokens * displayMultiplier,
-    hourly_requests: raw.hourly_requests.map(hour => ({ ...hour, requests: hour.requests * displayMultiplier })),
-    models: raw.models.map(model => ({ ...model, requests: model.requests * displayMultiplier })),
-    days: raw.days.map(day => ({ ...day, tokens: day.tokens * displayMultiplier })),
   }
-})
-const loading = ref(false)
-const error = ref(false)
-const controller = new AbortController()
-async function refresh() {
-  if (loading.value) return
-  loading.value = true
+  const models = raw.models.map(model => ({ ...model, requests: model.requests * displayMultiplier }))
+  const days = raw.days.map(day => ({ ...day, tokens: day.tokens * displayMultiplier }))
+  if (!history.value) history.value = { ...totals, models, days }
+  else {
+    Object.assign(history.value, totals)
+    patchRows(history.value.models, models)
+    patchRows(history.value.days, days)
+  }
+  historyLoadedAt = Date.now()
+}
+
+async function loadSection(section: 'live' | 'history') {
+  if (loading[section] || controller.signal.aborted) return
+  loading[section] = true
   try {
-    snapshot.value = await usageAPI.getPlatformDashboard(controller.signal)
-    error.value = false
+    if (section === 'live') {
+      const result = await usageAPI.getPlatformLive(controller.signal)
+      if (controller.signal.aborted) return
+      updateLive(result)
+    } else {
+      const result = await usageAPI.getPlatformHistory(controller.signal)
+      if (controller.signal.aborted) return
+      updateHistory(result)
+    }
+    failed[section] = false
   } catch (cause) {
     if (!controller.signal.aborted) {
-      error.value = true
-      console.error('Failed to load platform dashboard', cause)
+      failed[section] = true
+      console.error(`Failed to load platform ${section}`, cause)
     }
-  } finally { loading.value = false }
+  } finally { loading[section] = false }
 }
+
+const refresh = () => Promise.all([loadSection('live'), loadSection('history')])
 const visibility = useDocumentVisibility()
-useIntervalFn(() => { if (visibility.value === 'visible') void refresh() }, 30000)
+async function poll() {
+  if (visibility.value !== 'visible') return
+  await loadSection('live')
+  // A reporting-day rollover invalidates completed-day stats even within an hour.
+  const lastDay = history.value?.days[6]?.date
+  const reportingDay = live.value?.as_of.slice(0, 10)
+  const nextDay = lastDay && new Date(Date.parse(lastDay) + 86400000).toISOString().slice(0, 10)
+  if (!history.value || Date.now() - historyLoadedAt >= 3600000 || (nextDay && reportingDay && nextDay < reportingDay)) {
+    await loadSection('history')
+  }
+}
+useIntervalFn(poll, 30000)
+watch(visibility, value => { if (value === 'visible') void poll() })
 onMounted(refresh)
 onBeforeUnmount(() => controller.abort())
 defineExpose({ refresh })
@@ -134,10 +194,10 @@ const dateLabel = (iso: string) => iso.slice(5).replace('-', '/')
 const change = (now: number, prior: number) => prior > 0 ? (now - prior) / prior * 100 : null
 const deltaClass = (v: number | null) => v === null || v === 0 ? '' : v > 0 ? 'up' : 'down'
 const changeText = (v: number | null) => v === null ? tr('noBase') : `${v > 0 ? '+' : ''}${number(v)}%`
-const todayChange = computed(() => data.value && change(data.value.today_tokens, data.value.yesterday_to_now_tokens))
-const weekTotal = computed(() => data.value?.days.reduce((sum, d) => sum + d.tokens, 0) ?? 0)
-const weekChange = computed(() => data.value && change(weekTotal.value, data.value.previous_week_tokens))
-const barMax = computed(() => Math.max(1, ...(data.value?.days.map(d => d.tokens) ?? [])))
+const todayChange = computed(() => live.value && change(live.value.today_tokens, live.value.yesterday_to_now_tokens))
+const weekTotal = computed(() => history.value?.days.reduce((sum, d) => sum + d.tokens, 0) ?? 0)
+const weekChange = computed(() => history.value && change(weekTotal.value, history.value.previous_week_tokens))
+const barMax = computed(() => Math.max(1, ...(history.value?.days.map(d => d.tokens) ?? [])))
 const weekUnit = computed(() => {
   const zh = locale.value.startsWith('zh')
   const large = zh ? 1e8 : 1e9
@@ -147,17 +207,17 @@ const weekUnit = computed(() => {
   return { divisor: 1, label: 'Token' }
 })
 const scaled = (v: number) => number(v / weekUnit.value.divisor)
-const hours = computed(() => data.value?.hourly_requests ?? [])
+const hours = computed(() => live.value?.hourly_requests ?? [])
 const lastHour = computed(() => hours.value[hours.value.length - 1])
 const tickHours = computed(() => hours.value.filter((_, i) => i === 0 || i === 12 || i === hours.value.length - 1))
 const hourMax = computed(() => Math.max(1, ...hours.value.map(hour => hour.requests)))
 // The API includes the reporting timezone offset on every bucket, including across DST.
 const hourLabel = (start: string) => start.slice(11, 16)
-const hourDetail = (hour: PlatformDashboard['hourly_requests'][number]) =>
+const hourDetail = (hour: PlatformLive['hourly_requests'][number]) =>
   `${hour.start.slice(5, 10)} ${hourLabel(hour.start)} · ${tr('hourCount', { count: number(hour.requests) })}`
 const selectedHour = ref<string | null>(null)
 const hoveredHour = computed(() => selectedHour.value && hours.value.find(hour => hour.start === selectedHour.value))
-const snapshotTime = computed(() => data.value ? new Date(data.value.as_of).toLocaleTimeString(locale.value) : '')
+const snapshotTime = computed(() => live.value ? new Date(live.value.as_of).toLocaleTimeString(locale.value) : '')
 const rateTitle = computed(() => `${tr('rateHint')} · ${tr('asOf', { time: snapshotTime.value })}`)
 const points = computed(() => {
   return hours.value.map((hour, i, series) =>
@@ -165,7 +225,7 @@ const points = computed(() => {
   ).join(' ')
 })
 const metrics = computed(() => {
-  const s = data.value
+  const s = history.value
   if (!s) return []
   return [
     { icon: 'database', label: 'monthTokens', value: compact(s.month_tokens) },
@@ -289,8 +349,11 @@ figure { margin-top: auto; }
 .weekly-panel figcaption { font-size: .82rem; }
 .column b,.bars time { font-size: .76rem; font-variant-numeric: tabular-nums; }
 .column i { width: min(58%,28px); border-radius: 5px 5px 0 0; background: linear-gradient(#aa8bda,#d9caef); }
-.state { display: grid; align-content:center; justify-items:center; min-height:145px; gap:8px; color: rgb(var(--color-content-secondary)); }
-.state button,.refresh-error button { text-decoration: underline; }
+.section-skeleton { display:grid; align-content:center; gap:8px; }
+.weekly-skeleton { flex:1; }
+.placeholder-bars { height:90px; display:flex; justify-content:space-around; align-items:flex-end; border-bottom:1px solid rgb(var(--color-line-subtle)); }
+.load-error { display: grid; align-content:center; justify-items:center; min-height:145px; gap:8px; color: rgb(var(--color-content-secondary)); }
+.load-error button,.refresh-error button { text-decoration: underline; }
 .refresh-error { grid-column: 1/-1; color:rgb(var(--color-content-secondary)); font-size:.8rem; }
 @container (max-width: 910px) {
   .month-stats svg { display:none; }

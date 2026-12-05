@@ -37,6 +37,6 @@ type PlatformLive struct {
 	AsOf                 time.Time `json:"as_of"`
 	TodayTokens          int64     `json:"today_tokens"`
 	YesterdayToNowTokens int64     `json:"yesterday_to_now_tokens"`
-	// The last 24 complete reporting hours, oldest first, including empty hours.
+	// 23 closed hours followed by the current hour through AsOf, including empty hours.
 	HourlyRequests []PlatformRequestHour `json:"hourly_requests"`
 }
