@@ -72,23 +72,23 @@ func (r *usageLogRepository) GetPlatformLive(ctx context.Context, now time.Time)
 	// Subtract the local sub-hour portion so half-hour time zones and the two
 	// occurrences of a repeated DST hour retain their actual UTC offsets.
 	elapsed := time.Duration(now.Minute())*time.Minute + time.Duration(now.Second())*time.Second + time.Duration(now.Nanosecond())
-	end := now.Add(-elapsed)
-	start := end.Add(-24 * time.Hour)
+	currentHour := now.Add(-elapsed)
+	start := currentHour.Add(-23 * time.Hour)
 	stats := &usagestats.PlatformLive{AsOf: now, HourlyRequests: make([]usagestats.PlatformRequestHour, 24)}
 	for i := range stats.HourlyRequests {
 		stats.HourlyRequests[i].Start = start.Add(time.Duration(i) * time.Hour)
 	}
 
 	// One range scan serves both the hourly counts and today's like-for-like token comparison.
-	const query = `SELECT CASE WHEN created_at >= $1 AND created_at < $2
+	const query = `SELECT CASE WHEN created_at >= $1
 		THEN floor(extract(epoch FROM (created_at - $1::timestamptz))/3600)::int ELSE -1 END AS bucket,
 		count(*),
-		coalesce(sum(tokens) FILTER (WHERE created_at >= $3),0),
-		coalesce(sum(tokens) FILTER (WHERE created_at >= $4 AND created_at < $5),0)
+		coalesce(sum(tokens) FILTER (WHERE created_at >= $2),0),
+		coalesce(sum(tokens) FILTER (WHERE created_at >= $3 AND created_at < $4),0)
 	FROM (SELECT created_at, input_tokens::bigint + output_tokens + cache_creation_tokens + cache_read_tokens AS tokens
-		FROM usage_logs WHERE source='gateway' AND created_at >= least($1::timestamptz,$4::timestamptz) AND created_at < $6) usage
+		FROM usage_logs WHERE source='gateway' AND created_at >= least($1::timestamptz,$3::timestamptz) AND created_at < $5) usage
 	GROUP BY 1`
-	rows, err := r.sql.QueryContext(ctx, query, start, end, midnight, midnight.AddDate(0, 0, -1), now.AddDate(0, 0, -1), now)
+	rows, err := r.sql.QueryContext(ctx, query, start, midnight, midnight.AddDate(0, 0, -1), now.AddDate(0, 0, -1), now)
 	if err != nil {
 		return nil, err
 	}

@@ -35,23 +35,31 @@ func (r *platformDashboardFixture) GetPlatformLive(context.Context, time.Time) (
 func TestDashboardPlatformAuthenticationAndSharedSnapshot(t *testing.T) {
 	r := &platformDashboardFixture{}
 	h := NewUsageHandler(service.NewUsageService(r, nil, nil, nil), nil, nil, nil, nil)
-	get := func(userID int64) *httptest.ResponseRecorder {
+	get := func(userID int64, section string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
-		c.Request = httptest.NewRequest(http.MethodGet, "/usage/dashboard/platform", nil)
+		c.Request = httptest.NewRequest(http.MethodGet, "/usage/dashboard/platform?section="+section, nil)
 		if userID > 0 {
 			c.Set(string(middleware2.ContextKeyUser), middleware2.AuthSubject{UserID: userID})
 		}
 		h.DashboardPlatform(c)
 		return w
 	}
-	require.Equal(t, 401, get(0).Code)
+	require.Equal(t, 401, get(0, "live").Code)
 	require.Zero(t, r.historyCalls)
-	require.Equal(t, 500, get(7).Code)
-	first := get(7)
+	require.Equal(t, 500, get(7, "live").Code)
+	require.Zero(t, r.historyCalls)
+	first := get(7, "")
 	require.Equal(t, 200, first.Code)
 	require.Contains(t, first.Body.String(), `"today_tokens":12`)
-	require.Equal(t, first.Body.String(), get(8).Body.String())
+	require.Equal(t, first.Body.String(), get(8, "").Body.String())
+	live := get(8, "live")
+	require.Equal(t, 200, live.Code)
+	require.NotContains(t, live.Body.String(), "month_tokens")
+	history := get(8, "history")
+	require.Equal(t, 200, history.Code)
+	require.NotContains(t, history.Body.String(), "today_tokens")
+	require.Equal(t, 400, get(8, "invalid").Code)
 	require.Equal(t, 1, r.historyCalls)
 	require.Equal(t, 2, r.liveCalls)
 }

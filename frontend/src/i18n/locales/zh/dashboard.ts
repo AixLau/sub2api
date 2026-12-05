@@ -8,7 +8,7 @@ export default {
       yesterday: '较昨日同期',
       rate: '实时请求',
       hourCount: '{count} 次',
-      rateHint: '最近 24 个完整小时的网关请求数',
+      rateHint: '最近 24 个小时的网关请求数，最后一个点为当前小时累计',
       monthTokens: '近 30 天 Token',
       monthRequests: '近 30 天 API 请求',
       active: '近 30 天活跃用户',

@@ -94,18 +94,23 @@ func verifyPlatformReporting(t *testing.T, db *sql.DB) {
 	require.EqualValues(t, 100, live.YesterdayToNowTokens)
 	require.Len(t, live.HourlyRequests, 24)
 	for i, bucket := range live.HourlyRequests {
-		require.True(t, bucket.Start.Equal(hour.Add(time.Duration(i-24)*time.Hour)))
+		require.True(t, bucket.Start.Equal(hour.Add(time.Duration(i-23)*time.Hour)))
 		want := int64(0)
 		switch i {
-		case 0, 23:
+		case 22:
 			want = 2
-		case 12:
+		case 11, 23:
 			want = 1
 		}
 		require.Equal(t, want, bucket.Requests, "bucket %d", i)
 	}
-	// At the next hour boundary, the formerly partial hour enters the chart.
+	// New calls in this hour must update the final bucket before the next hour starts.
+	updated, err := repo.GetPlatformLive(ctx, now.Add(time.Second))
+	require.NoError(t, err)
+	require.EqualValues(t, 2, updated.HourlyRequests[23].Requests)
+	// At the boundary, the completed bucket moves left and the new one starts empty.
 	next, err := repo.GetPlatformLive(ctx, hour.Add(time.Hour))
 	require.NoError(t, err)
-	require.EqualValues(t, 2, next.HourlyRequests[23].Requests)
+	require.EqualValues(t, 2, next.HourlyRequests[22].Requests)
+	require.Zero(t, next.HourlyRequests[23].Requests)
 }

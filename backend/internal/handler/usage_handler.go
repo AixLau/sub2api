@@ -580,7 +580,20 @@ func (h *UsageHandler) DashboardPlatform(c *gin.Context) {
 		response.Unauthorized(c, "User not authenticated")
 		return
 	}
-	stats, err := h.usageService.GetPlatformDashboard(c.Request.Context())
+	var stats any
+	var err error
+	ctx := c.Request.Context()
+	switch c.Query("section") {
+	case "live":
+		stats, err = h.usageService.GetPlatformLive(ctx)
+	case "history":
+		stats, err = h.usageService.GetPlatformHistory(ctx)
+	case "":
+		stats, err = h.usageService.GetPlatformDashboard(ctx)
+	default:
+		response.BadRequest(c, "Invalid platform dashboard section")
+		return
+	}
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

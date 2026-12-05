@@ -386,6 +386,18 @@ func ProvideGrokTokenProvider(
 	return p
 }
 
+// Start the closed-day aggregate before the first dashboard visit. Concurrent
+// visitors share this load, and the database query has its own bounded timeout.
+func ProvideUsageService(repo UsageLogRepository, users UserRepository, client *dbent.Client, invalidator APIKeyAuthCacheInvalidator) *UsageService {
+	svc := NewUsageService(repo, users, client, invalidator)
+	go func() {
+		if _, err := svc.GetPlatformHistory(context.Background()); err != nil {
+			logger.L().Warn("platform dashboard history warmup failed", zap.Error(err))
+		}
+	}()
+	return svc
+}
+
 // ProvideDashboardAggregationService 创建并启动仪表盘聚合服务
 func ProvideDashboardAggregationService(repo DashboardAggregationRepository, timingWheel *TimingWheelService, lockCache LeaderLockCache, db *sql.DB, cfg *config.Config, settingRepo SettingRepository) *DashboardAggregationService {
 	svc := NewDashboardAggregationService(repo, timingWheel, cfg)
@@ -914,7 +926,7 @@ var ProviderSet = wire.NewSet(
 	NewProxyService,
 	ProvideRedeemService,
 	NewPromoService,
-	NewUsageService,
+	ProvideUsageService,
 	NewDashboardService,
 	ProvidePricingService,
 	NewBillingService,

@@ -8,7 +8,7 @@ export default {
       yesterday: 'vs. yesterday at this time',
       rate: 'Live requests',
       hourCount: '{count} requests',
-      rateHint: 'Gateway request counts for the last 24 completed hours',
+      rateHint: 'Hourly gateway requests over 24 hours, including the current hour so far',
       monthTokens: 'Tokens in 30 days',
       monthRequests: 'API requests in 30 days',
       active: 'Active users in 30 days',
