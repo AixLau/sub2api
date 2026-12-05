@@ -12,13 +12,13 @@
           <div class="today">
             <h3>{{ tr('today') }}</h3>
             <div class="value-line">
-              <strong class="total"><NumberTicker :value="data.today_tokens" :format-fn="integer" :animate-on-mount="false" /></strong>
+              <strong class="total"><NumberTicker :reserve-width="false" :value="data.today_tokens" :format-fn="integer" :animate-on-mount="false" /></strong>
               <small>Token</small>
             </div>
             <p class="comparison"><b :class="deltaClass(todayChange)">{{ changeText(todayChange) }}</b> {{ tr('yesterday') }}</p>
           </div>
           <div v-if="view === 'live'" class="rate">
-            <h3>{{ tr('rate') }} <small>{{ tr('last24Hours') }}</small></h3>
+            <h3>{{ tr('rate') }}</h3>
             <strong v-if="lastHour" class="latest-hour">
               <NumberTicker :value="lastHour.requests" :format-fn="integer" :animate-on-mount="false" />
             </strong>
@@ -42,8 +42,12 @@
           <div v-else class="models">
             <h3>{{ tr('models') }} <small>({{ tr('share') }})</small></h3>
             <ol v-if="data.models.length">
-              <li v-for="model in data.models" :key="model.family" :title="`${familyName(model.family)} · ${number(model.requests)}`">
-                <b>{{ familyName(model.family) }}</b><span class="track"><i :style="{ width: percent(model.requests, data.month_requests) }" /></span><span>{{ percent(model.requests, data.month_requests) }}</span><small>{{ compact(model.requests) }}</small>
+              <li v-for="(item, index) in data.models" :key="item.model" :title="`${item.model} · ${tr('hourCount', { count: number(item.requests) })}`">
+                <span class="rank-index" aria-hidden="true">{{ index + 1 }}</span>
+                <b class="model-name">{{ item.model }}</b>
+                <span class="track" aria-hidden="true"><i :style="{ width: percent(item.requests, data.models[0].requests) }" /></span>
+                <span class="share">{{ percent(item.requests, data.month_requests) }}</span>
+                <span class="request-count">{{ tr('hourCount', { count: compact(item.requests) }) }}</span>
               </li>
             </ol>
             <p v-else>{{ tr('empty') }}</p>
@@ -160,8 +164,6 @@ const points = computed(() => {
     `${i * 240 / Math.max(1, series.length - 1)},${47 - hour.requests / hourMax.value * 45}`
   ).join(' ')
 })
-const families: Record<string,string> = { openai: 'GPT / Codex', claude: 'Claude', gemini: 'Gemini', kimi_glm: 'Kimi / GLM' }
-const familyName = (key: string) => families[key] ?? tr('other')
 const metrics = computed(() => {
   const s = data.value
   if (!s) return []
@@ -206,10 +208,16 @@ small,figcaption,.comparison,.axis,.models p { font-size: .74rem; color: rgb(var
 .tabs { gap: 0; padding: 2px; border-radius: 99px; background: rgb(var(--color-line-subtle) / .55); }
 .tabs button { border-radius: inherit; padding: .27rem .8rem; font-size: .81rem; font-weight: 650; }
 .tabs button[aria-pressed=true] { background: #eadefb; color: #5c348b; }
-.live-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; min-height: 139px; gap: 16px; }
+.live-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; min-height: 139px; gap: 16px; margin-block: 10px 12px; }
 .value-line { flex-wrap: wrap; align-items: baseline; }
 .total,.rate strong,.month-stats b { font-weight: 800; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
-.today .total { font-size: clamp(1.2rem,2.25cqw,2.55rem); overflow-wrap:anywhere; }
+.today { min-width:0; container-type:inline-size; }
+.today .value-line { gap: .45rem; margin: .35rem 0 .2rem; }
+.today .total { font-size: clamp(1.55rem,10.5cqw,2.75rem); line-height: 1.12; letter-spacing: -.055em; }
+.today .value-line small,.week-summary .value-line small { font-size: 1.06rem; font-weight: 700; line-height: 1; }
+.today h3,.models h3,.rate h3 { font-size: clamp(1rem,1.25cqw,1.125rem); }
+.today .comparison,.week-summary .comparison,.models h3 small { font-size: .875rem; font-weight: 600; }
+.live-body:has(.models) { grid-template-columns: minmax(0,.88fr) minmax(0,1.12fr); }
 .week-summary { margin: 15px 0 8px; align-items: baseline; }
 .weekly-panel .total { font-size: clamp(1.4rem,2.1cqw,2.4rem); }
 .comparison b { margin-inline-end: 3px; }
@@ -229,24 +237,57 @@ small,figcaption,.comparison,.axis,.models p { font-size: .74rem; color: rgb(var
 .hour-tooltip { position:absolute; z-index:1; top:-1.25rem; right:0; background:rgb(var(--color-surface-panel)); color:rgb(var(--color-content-primary)); border:1px solid rgb(var(--color-line-subtle)); border-radius:4px; padding:1px 4px; font-size:.65rem; pointer-events:none; }
 .hour-ticks { display:flex; justify-content:space-between; padding-left:1.25rem; font-size:.62rem; color:rgb(var(--color-content-secondary)); }
 .rate-chart svg { display:block; width:100%; height: 45px; border-bottom: 1px solid rgb(var(--color-line-subtle)); }
-.models ol { list-style: none; margin: .3rem 0 0; padding: 0; }
-.models li { display: grid; grid-template-columns: minmax(68px,1fr) minmax(20px,1fr) 43px 36px; align-items: center; gap: 4px; font-size: .7rem; }
-.models li small,.models li>span:last-of-type { text-align: right; font-size: inherit; }
-.track { height: 6px; border-radius: 6px; background: rgb(var(--color-line-subtle)); }
-.track i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg,#db9bff,#d758e7); }
+.models { min-width:0; container: model-list / inline-size; }
+.models ol {
+  display: grid;
+  grid-template-columns: 1.45rem minmax(0,1.15fr) minmax(20px,.8fr) max-content max-content;
+  gap: .32rem .45rem;
+  margin: .5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.models li {
+  --rank-color: #e719ac;
+  --rank-start: #ff8adb;
+  --rank-end: #fc139e;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  font-size: .875rem;
+  line-height: 1.4;
+}
+.models li:nth-child(2) { --rank-color: #f47c1a; --rank-start: #ffb0e5; --rank-end: #ec55c5; }
+.models li:nth-child(3) { --rank-color: #089fae; --rank-start: #e8b7ff; --rank-end: #b67af5; }
+.models li:nth-child(4) { --rank-color: #9263d6; --rank-start: #d6c7ff; --rank-end: #a38be7; }
+.rank-index { display: grid; place-items: center; width: 1.3rem; height: 1.3rem; border-radius: 50%; color: #fff; background: var(--rank-color); font-weight: 750; font-size: .78rem; }
+.model-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:740; }
+.share,.request-count { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; font-size:.82rem; font-weight:600; color:rgb(var(--color-content-secondary)); }
+.track { display: block; }
+.track i { display: block; height: .56rem; min-width: 2px; border-radius: 1rem; background: linear-gradient(90deg,var(--rank-start),var(--rank-end)); }
+@container model-list (max-width: 320px) {
+  .models ol { grid-template-columns:1.3rem minmax(0,1fr) max-content; gap:.14rem .4rem; }
+  .models li { grid-template-areas:'rank name pct' '. bar count'; }
+  .rank-index { grid-area:rank; }
+  .model-name { grid-area:name; }
+  .share { grid-area:pct; }
+  .track { grid-area:bar; }
+  .request-count { grid-area:count; font-size:.76rem; }
+}
 .month-stats { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; }
 .month-stats>div { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .month-stats>div+div { border-left: 1px solid rgb(var(--color-line-subtle)); padding-left: 8px; }
 .month-stats b,.month-stats small { display: block; }
-.month-stats b { font-size: 1.1rem; }
-.month-stats small { font-size: .65rem; }
+.month-stats b { font-size: clamp(1.18rem,1.8cqw,1.65rem); line-height: 1.2; }
+.month-stats small { margin-top: .14rem; font-size: clamp(.78rem,1.03cqw,.92rem); font-weight: 600; line-height: 1.35; }
 .month-stats>div:nth-child(even) svg { background: #ffefdf; color: #e8832c; }
 .month-stats>div:nth-child(3) svg { background: #eaf1ff; color: #4681d8; }
 figure { margin-top: auto; }
 .bars { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 2px; padding: 0; list-style: none; }
 .bars li { min-width: 0; text-align: center; }
 .column { height: 90px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-bottom: 1px solid rgb(var(--color-line-subtle)); }
-.column b,.bars time { font-size: .64rem; font-variant-numeric: tabular-nums; }
+.weekly-panel figcaption { font-size: .82rem; }
+.column b,.bars time { font-size: .76rem; font-variant-numeric: tabular-nums; }
 .column i { width: min(58%,28px); border-radius: 5px 5px 0 0; background: linear-gradient(#aa8bda,#d9caef); }
 .state { display: grid; align-content:center; justify-items:center; min-height:145px; gap:8px; color: rgb(var(--color-content-secondary)); }
 .state button,.refresh-error button { text-decoration: underline; }
@@ -261,7 +302,7 @@ figure { margin-top: auto; }
   .live-body { min-height: 120px; }
 }
 @container (max-width: 480px) {
-  .live-body { grid-template-columns: 1fr; gap: 12px; margin: 14px 0; }
+  .live-body,.live-body:has(.models) { grid-template-columns: 1fr; gap: 12px; margin: 14px 0; }
   .rate,.models { border-left: 0; padding-left: 0; }
   .month-stats { grid-template-columns: 1fr 1fr; gap: 8px; }
   .month-stats>div+div { border-left:0; padding-left:0; }

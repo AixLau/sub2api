@@ -64,7 +64,7 @@ export interface PlatformDashboard {
   month_requests: number
   active_users: number
   mean_first_token_ms: number | null
-  models: { family: string; requests: number }[]
+  models: { model: string; requests: number }[]
   days: { date: string; tokens: number }[]
   previous_week_tokens: number
 }

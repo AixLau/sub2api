@@ -12,7 +12,7 @@ const snapshot: PlatformDashboard = {
   hourly_requests: Array.from({ length: 24 }, (_, i) => ({
     start: new Date(Date.UTC(2026, 11, 3, 16+i)).toISOString(), requests: i,
   })), previous_week_tokens: 14,
-  models: [{ family: 'claude', requests: 3 }, {family:'other', requests:1}],
+  models: [{ model: 'gpt-6.2-sol', requests: 2 }, { model: 'gpt-6.1-astra', requests: 1 }],
   days: [27,28,29,30,1,2,3].map((day,i) => ({ date:`2026-${day>3?'11':'12'}-${String(day).padStart(2,'0')}`,tokens:i+1 }))
 }
 function render() {
@@ -25,7 +25,7 @@ describe('platform overview', () => {
     const wrapper=render();await flushPromises()
     expect(wrapper.get('.today .total').text()).toBe('15,000')
     expect(wrapper.get('.rate strong').text()).toBe('115')
-    expect(wrapper.get('.rate h3').text()).toContain('近 24 小时')
+    expect(wrapper.get('.rate h3').text()).toBe('实时请求')
     expect(wrapper.get('.rate').text()).not.toContain('次/秒')
     expect(wrapper.findAll('.hour-hits button')).toHaveLength(24)
     expect(wrapper.findAll('.hour-ticks span').map(el => el.text())).toEqual(['16:00', '04:00', '15:00'])
@@ -44,8 +44,12 @@ describe('platform overview', () => {
     expect(wrapper.findAll('time').map(el=>el.attributes('datetime'))).toEqual(snapshot.days.map(d=>d.date))
     expect(wrapper.get('.month-stats').text()).toContain('—')
     await wrapper.get('.tabs button:last-child').trigger('click')
-    expect(wrapper.get('.models li').attributes('title')).toBe('Claude · 15')
-    expect(wrapper.get('.models').text()).toContain('Claude75%')
+    expect(wrapper.get('.models li').attributes('title')).toBe('gpt-6.2-sol · 10 次')
+    expect(wrapper.findAll('.rank-index').map(el => el.text())).toEqual(['1', '2'])
+    expect(wrapper.findAll('.model-name').map(el => el.text())).toEqual(['gpt-6.2-sol', 'gpt-6.1-astra'])
+    expect(wrapper.findAll('.models .share').map(el => el.text())).toEqual(['50%', '25%'])
+    expect(wrapper.findAll<HTMLElement>('.track i').map(el => el.element.style.width)).toEqual(['100%', '50%'])
+    expect(wrapper.get('.today .number-ticker').attributes('style') ?? '').not.toContain('width')
     expect(wrapper.get('.today .total').text()).toBe('15,000')
     wrapper.unmount()
   })

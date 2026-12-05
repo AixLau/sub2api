@@ -1,7 +1,7 @@
 <template>
   <span
     class="number-ticker inline-block whitespace-nowrap tabular-nums"
-    :style="{ width: `${displayWidth}ch` }"
+    :style="reserveWidth ? { width: `${displayWidth}ch` } : undefined"
   >{{ displayText }}</span>
 </template>
 
@@ -15,6 +15,7 @@ interface Props {
   duration?: number
   /** Start at the first value and animate only subsequent updates when false. */
   animateOnMount?: boolean
+  reserveWidth?: boolean
   decimalPlaces?: number
   prefix?: string
   suffix?: string
@@ -25,6 +26,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   duration: 500,
   animateOnMount: true,
+  reserveWidth: true,
   decimalPlaces: 0,
   prefix: '',
   suffix: ''

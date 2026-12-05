@@ -3,27 +3,30 @@ package repository
 import (
 	"context"
 	"database/sql"
-	"sort"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 )
 
-// The grouping sets share the same time range and database snapshot. Only
-// known family labels leave the server, never user-supplied model names.
+// Rank the client-facing requested model IDs over the same window as the totals.
+// Requests outside the top four still count toward the platform-wide denominator.
 func (r *usageLogRepository) GetPlatformHistory(ctx context.Context, midnight time.Time) (*usagestats.PlatformHistory, error) {
 	model := resolveModelDimensionExpression(usagestats.ModelSourceRequested)
-	query := `SELECT day, family, count(*), coalesce(sum(tokens),0),
-       count(DISTINCT user_id), avg(first_token_ms) FILTER (WHERE first_token_ms >= 0 AND stream)
- FROM (SELECT (created_at AT TIME ZONE $3)::date::text AS day, user_id, stream, first_token_ms,
-        input_tokens::bigint + output_tokens + cache_creation_tokens + cache_read_tokens AS tokens,
-        CASE WHEN lower(` + model + `) ~ '(^|/)(gpt|chatgpt|codex|o[134]([-./]|$))' THEN 'openai'
-             WHEN lower(` + model + `) ~ '(^|/)(claude|anthropic[.]claude)' THEN 'claude'
-             WHEN lower(` + model + `) ~ '(^|/)gemini' THEN 'gemini'
-             WHEN lower(` + model + `) ~ '(^|/)(kimi|glm|moonshot)' THEN 'kimi_glm'
-             ELSE 'other' END AS family
-       FROM usage_logs WHERE source='gateway' AND created_at >= $1 AND created_at < $2) usage
- GROUP BY GROUPING SETS ((day),(family),())`
+	query := `WITH grouped AS (
+		SELECT day, model_id, count(*) AS requests, coalesce(sum(tokens),0) AS tokens,
+			count(DISTINCT user_id) AS users, avg(first_token_ms) FILTER (WHERE first_token_ms >= 0 AND stream) AS ttft
+		FROM (
+			SELECT (created_at AT TIME ZONE $3)::date::text AS day, user_id, stream, first_token_ms,
+				input_tokens::bigint + output_tokens + cache_creation_tokens + cache_read_tokens AS tokens,
+				coalesce(trim(` + model + `),'') COLLATE "C" AS model_id
+			FROM usage_logs WHERE source='gateway' AND created_at >= $1 AND created_at < $2
+		) usage
+		GROUP BY GROUPING SETS ((day),(model_id),())
+	)
+	SELECT * FROM grouped WHERE model_id IS NULL
+	UNION ALL
+	(SELECT * FROM grouped WHERE model_id <> '' ORDER BY requests DESC, model_id LIMIT 4)
+	ORDER BY requests DESC, model_id`
 	rows, err := r.sql.QueryContext(ctx, query, midnight.AddDate(0, 0, -30), midnight, midnight.Location().String())
 	if err != nil {
 		return nil, err
@@ -32,17 +35,17 @@ func (r *usageLogRepository) GetPlatformHistory(ctx context.Context, midnight ti
 	stats := &usagestats.PlatformHistory{Models: []usagestats.PlatformModelUsage{}}
 	days := map[string]int64{}
 	for rows.Next() {
-		var day, family sql.NullString
+		var day, modelID sql.NullString
 		var count, tokens, users int64
 		var ttft *float64
-		if err := rows.Scan(&day, &family, &count, &tokens, &users, &ttft); err != nil {
+		if err := rows.Scan(&day, &modelID, &count, &tokens, &users, &ttft); err != nil {
 			return nil, err
 		}
 		switch {
 		case day.Valid:
 			days[day.String] = tokens
-		case family.Valid:
-			stats.Models = append(stats.Models, usagestats.PlatformModelUsage{Family: family.String, Requests: count})
+		case modelID.Valid:
+			stats.Models = append(stats.Models, usagestats.PlatformModelUsage{Model: modelID.String, Requests: count})
 		default:
 			stats.MonthRequests = count
 			stats.MonthTokens = tokens
@@ -61,13 +64,6 @@ func (r *usageLogRepository) GetPlatformHistory(ctx context.Context, midnight ti
 			stats.Days = append(stats.Days, usagestats.PlatformUsageDay{Date: key, Tokens: days[key]})
 		}
 	}
-	sort.Slice(stats.Models, func(i, j int) bool {
-		a, b := stats.Models[i], stats.Models[j]
-		if a.Requests == b.Requests {
-			return a.Family < b.Family
-		}
-		return a.Requests > b.Requests
-	})
 	return stats, nil
 }
 

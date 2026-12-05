@@ -14,7 +14,7 @@ type PlatformUsageDay struct {
 }
 
 type PlatformModelUsage struct {
-	Family   string `json:"family"`
+	Model    string `json:"model"`
 	Requests int64  `json:"requests"`
 }
 
