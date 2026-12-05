@@ -962,6 +962,14 @@ func TestForwardAsChatCompletions_OAuthPromotesSystemMessageWithoutDuplication(t
 	require.Equal(t, 1, strings.Count(string(upstreamBody), systemPrompt))
 }
 
+func TestForwardAsChatCompletions_OAuthStrictOutputRequired(t *testing.T) {
+	body := []byte(`{"model":"gpt-5.4","messages":[{"role":"user","content":"review"}],"response_format":{"type":"json_schema","json_schema":{"name":"codex_output_schema","strict":true,"schema":{"type":"object","properties":{"issues":{"type":"array","items":{"type":"object","properties":{"file":{"type":"string"}},"required":[]}}}}}}}`)
+	upstream := forwardOAuthChatCompletionsForUpstreamBody(t, body)
+	schema := gjson.GetBytes(upstream, "text.format.schema")
+	require.JSONEq(t, `["issues"]`, schema.Get("required").Raw)
+	require.JSONEq(t, `["file"]`, schema.Get("properties.issues.items.required").Raw)
+}
+
 func TestForwardAsChatCompletions_OAuthJsonObjectKeepsSystemMessageInInput(t *testing.T) {
 	const systemPrompt = "Return JSON only."
 	body := []byte(`{"model":"gpt-5.4","messages":[{"role":"system","content":"` + systemPrompt + `"},{"role":"user","content":"symbol data"}],"response_format":{"type":" JSON_OBJECT "},"stream":false}`)

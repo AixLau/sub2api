@@ -968,11 +968,11 @@ func normalizeOpenAIResponseFormatSchemas(reqBody map[string]any) bool {
 		if format == nil || strings.TrimSpace(firstNonEmptyString(format["type"])) != "json_schema" {
 			return
 		}
-		if schema, ok := format["schema"].(map[string]any); ok && normalizeOpenAIResponseJSONSchema(schema) {
+		if schema, ok := format["schema"].(map[string]any); ok && normalizeOpenAIResponseJSONSchema(schema, format["strict"] == true) {
 			modified = true
 		}
 		if jsonSchema, ok := format["json_schema"].(map[string]any); ok {
-			if schema, ok := jsonSchema["schema"].(map[string]any); ok && normalizeOpenAIResponseJSONSchema(schema) {
+			if schema, ok := jsonSchema["schema"].(map[string]any); ok && normalizeOpenAIResponseJSONSchema(schema, jsonSchema["strict"] == true) {
 				modified = true
 			}
 		}
@@ -988,10 +988,14 @@ func normalizeOpenAIResponseFormatSchemas(reqBody map[string]any) bool {
 	return modified
 }
 
-func normalizeOpenAIResponseJSONSchema(schema map[string]any) bool {
-	if schema == nil {
-		return false
-	}
+func normalizeOpenAIResponseJSONSchema(schema map[string]any, strict bool) bool {
+	return walkOpenAIResponseJSONSchema(schema, func(node map[string]any) bool {
+		modified := normalizeOpenAIResponseSchemaKeywords(node)
+		return (strict && completeOpenAIRequiredProperties(node)) || modified
+	})
+}
+
+func normalizeOpenAIResponseSchemaKeywords(schema map[string]any) bool {
 	modified := false
 	for _, key := range []string{"uniqueItems", "minProperties"} {
 		if _, exists := schema[key]; exists {
@@ -1009,21 +1013,26 @@ func normalizeOpenAIResponseJSONSchema(schema map[string]any) bool {
 			modified = true
 		}
 	}
+	return modified
+}
+
+func walkOpenAIResponseJSONSchema(schema map[string]any, visit func(map[string]any) bool) bool {
+	modified := visit(schema)
 	if properties, ok := schema["properties"].(map[string]any); ok {
 		for _, raw := range properties {
-			if child, ok := raw.(map[string]any); ok && normalizeOpenAIResponseJSONSchema(child) {
+			if child, ok := raw.(map[string]any); ok && walkOpenAIResponseJSONSchema(child, visit) {
 				modified = true
 			}
 		}
 	}
 	switch items := schema["items"].(type) {
 	case map[string]any:
-		if normalizeOpenAIResponseJSONSchema(items) {
+		if walkOpenAIResponseJSONSchema(items, visit) {
 			modified = true
 		}
 	case []any:
 		for _, raw := range items {
-			if child, ok := raw.(map[string]any); ok && normalizeOpenAIResponseJSONSchema(child) {
+			if child, ok := raw.(map[string]any); ok && walkOpenAIResponseJSONSchema(child, visit) {
 				modified = true
 			}
 		}
@@ -1040,14 +1049,14 @@ func normalizeOpenAIResponseJSONSchema(schema map[string]any) bool {
 		"unevaluatedProperties",
 		"unevaluatedItems",
 	} {
-		if child, ok := schema[key].(map[string]any); ok && normalizeOpenAIResponseJSONSchema(child) {
+		if child, ok := schema[key].(map[string]any); ok && walkOpenAIResponseJSONSchema(child, visit) {
 			modified = true
 		}
 	}
 	for _, key := range []string{"anyOf", "oneOf", "allOf", "prefixItems"} {
 		children, _ := schema[key].([]any)
 		for _, raw := range children {
-			if child, ok := raw.(map[string]any); ok && normalizeOpenAIResponseJSONSchema(child) {
+			if child, ok := raw.(map[string]any); ok && walkOpenAIResponseJSONSchema(child, visit) {
 				modified = true
 			}
 		}
@@ -1055,14 +1064,14 @@ func normalizeOpenAIResponseJSONSchema(schema map[string]any) bool {
 	for _, key := range []string{"$defs", "definitions", "patternProperties", "dependentSchemas"} {
 		children, _ := schema[key].(map[string]any)
 		for _, raw := range children {
-			if child, ok := raw.(map[string]any); ok && normalizeOpenAIResponseJSONSchema(child) {
+			if child, ok := raw.(map[string]any); ok && walkOpenAIResponseJSONSchema(child, visit) {
 				modified = true
 			}
 		}
 	}
 	if dependencies, ok := schema["dependencies"].(map[string]any); ok {
 		for _, raw := range dependencies {
-			if child, ok := raw.(map[string]any); ok && normalizeOpenAIResponseJSONSchema(child) {
+			if child, ok := raw.(map[string]any); ok && walkOpenAIResponseJSONSchema(child, visit) {
 				modified = true
 			}
 		}

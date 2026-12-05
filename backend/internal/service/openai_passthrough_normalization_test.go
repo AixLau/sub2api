@@ -241,15 +241,49 @@ func TestNormalizeOpenAIResponseFormatSchemasBody_PreservesNonStrictOptionalFiel
 	require.False(t, gjson.GetBytes(normalized, "text.format.schema.required").Exists())
 }
 
-func TestNormalizeOpenAIResponseFormatSchemasBody_DoesNotExpandStrictSchema(t *testing.T) {
+func TestNormalizeOpenAIResponseFormatSchemasBody_CompletesStrictRequired(t *testing.T) {
 	body := []byte(`{"response_format":{"type":"json_schema","json_schema":{"strict":true,"schema":{"properties":{"name":{"type":"string"}}}}}}`)
 
 	normalized, changed, err := normalizeOpenAIResponseFormatSchemasBody(body)
 	require.NoError(t, err)
-	require.True(t, changed) // Safe type inference still applies.
+	require.True(t, changed)
 	require.Equal(t, "object", gjson.GetBytes(normalized, "response_format.json_schema.schema.type").String())
-	require.False(t, gjson.GetBytes(normalized, "response_format.json_schema.schema.required").Exists())
+	require.JSONEq(t, `["name"]`, gjson.GetBytes(normalized, "response_format.json_schema.schema.required").Raw)
 	require.False(t, gjson.GetBytes(normalized, "response_format.json_schema.schema.additionalProperties").Exists())
+}
+
+func TestCompleteOpenAIStrictOutputRequired_NestedSchema(t *testing.T) {
+	body := []byte(`{"text":{"format":{"type":"json_schema","name":"codex_output_schema","strict":true,"schema":{
+		"properties":{"issues":{"type":"array","items":{"properties":{"message":{},"file":{"type":["string","null"]},"line":{}},"required":["message"]}}},
+		"$defs":{"detail":{"anyOf":[{"properties":{}}]}},"examples":[{"properties":{"literal":{}}}]
+	}}},"tools":[{"parameters":{"properties":{"query":{}}}}]}`)
+	normalized, err := completeOpenAIStrictOutputRequired(body)
+	require.NoError(t, err)
+	schema := gjson.GetBytes(normalized, "text.format.schema")
+	require.JSONEq(t, `["issues"]`, schema.Get("required").Raw)
+	require.JSONEq(t, `["message","file","line"]`, schema.Get("properties.issues.items.required").Raw)
+	require.JSONEq(t, `["string","null"]`, schema.Get("properties.issues.items.properties.file.type").Raw)
+	require.JSONEq(t, `[]`, schema.Get("$defs.detail.anyOf.0.required").Raw)
+	require.False(t, schema.Get("examples.0.required").Exists())
+	require.False(t, gjson.GetBytes(normalized, "tools.0.parameters.required").Exists())
+	again, err := completeOpenAIStrictOutputRequired(normalized)
+	require.NoError(t, err)
+	require.Equal(t, normalized, again)
+}
+
+func TestCompleteOpenAIStrictOutputRequired_PreservesUnrelatedInputs(t *testing.T) {
+	for _, format := range []string{
+		`{"type":"json_schema","schema":{"properties":{"x":{}}}}`,
+		`{"type":"json_schema","strict":false,"schema":{"properties":{"x":{}}}}`,
+		`{"type":"json_schema","strict":"true","schema":{"properties":{"x":{}}}}`,
+		`{"type":"json_schema","strict":true,"schema":{"properties":{"x":{}},"required":"x"}}`,
+		`{"type":"json_schema","strict":true,"schema":{"properties":{"x":{}},"required":[{}]}}`,
+	} {
+		body := []byte(`{"text":{"format":` + format + `}}`)
+		got, err := completeOpenAIStrictOutputRequired(body)
+		require.NoError(t, err)
+		require.Equal(t, body, got)
+	}
 }
 
 func TestNormalizeOpenAIResponseFormatSchemasBody_TraversesNestedSchemaContainers(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -1643,6 +1644,77 @@ func normalizeOpenAIResponsesReasoningMode(body []byte, model string) ([]byte, b
 		}
 	}
 	return updated, true, nil
+}
+
+// Only patch the output schema. Inputs, tools and other request fields can be large.
+func completeOpenAIStrictOutputRequired(body []byte) ([]byte, error) {
+	for _, path := range []string{"text.format", "response_format"} {
+		format := gjson.GetBytes(body, path)
+		if format.Get("type").String() != "json_schema" {
+			continue
+		}
+		if path == "response_format" {
+			path += ".json_schema"
+			format = format.Get("json_schema")
+		}
+		if format.Get("strict").Type != gjson.True {
+			continue
+		}
+		raw := format.Get("schema")
+		if !raw.IsObject() {
+			continue
+		}
+		var schema map[string]any
+		if err := decodeOpenAIJSONUseNumber([]byte(raw.Raw), &schema); err != nil {
+			return nil, fmt.Errorf("decode strict output schema: %w", err)
+		}
+		if walkOpenAIResponseJSONSchema(schema, completeOpenAIRequiredProperties) {
+			next, err := sjson.SetBytes(body, path+".schema", schema)
+			if err != nil {
+				return nil, fmt.Errorf("patch strict output schema: %w", err)
+			}
+			body = next
+		}
+	}
+	return body, nil
+}
+
+func completeOpenAIRequiredProperties(schema map[string]any) bool {
+	properties, ok := schema["properties"].(map[string]any)
+	if !ok {
+		return false
+	}
+	raw, exists := schema["required"]
+	required, ok := raw.([]any)
+	if exists && !ok {
+		return false
+	}
+	listed := make(map[string]struct{}, len(required))
+	for _, item := range required {
+		name, ok := item.(string)
+		if !ok {
+			return false
+		}
+		listed[name] = struct{}{}
+	}
+	var missing []string
+	for name := range properties {
+		if _, ok := listed[name]; !ok {
+			missing = append(missing, name)
+		}
+	}
+	if exists && len(missing) == 0 {
+		return false
+	}
+	sort.Strings(missing)
+	if !exists {
+		required = make([]any, 0, len(missing))
+	}
+	for _, name := range missing {
+		required = append(required, name)
+	}
+	schema["required"] = required
+	return true
 }
 
 func normalizeOpenAIResponseFormatSchemasBody(body []byte) ([]byte, bool, error) {
