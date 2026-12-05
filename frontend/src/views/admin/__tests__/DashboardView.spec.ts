@@ -1,23 +1,27 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 import type { DashboardStats } from '@/types'
 import DashboardView from '../DashboardView.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 
-const { getSnapshotV2, getUserUsageTrend, getActiveUsersTrend, getUserGrowthRetention, getUserSpendingRanking, listAdmins } = vi.hoisted(() => ({
+enableAutoUnmount(afterEach)
+
+const { getSnapshotV2, getUserUsageTrend, getActiveUsersTrend, getUserGrowthRetention, getUserSpendingRanking, getConcurrencyStats, listAdmins } = vi.hoisted(() => ({
   getSnapshotV2: vi.fn(),
   getUserUsageTrend: vi.fn(),
   getActiveUsersTrend: vi.fn(),
   getUserGrowthRetention: vi.fn(),
   getUserSpendingRanking: vi.fn(),
+  getConcurrencyStats: vi.fn(),
   listAdmins: vi.fn()
 }))
 
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     users: { listAdmins },
+    ops: { getConcurrencyStats },
     dashboard: {
       getSnapshotV2,
       getUserUsageTrend,
@@ -103,6 +107,7 @@ describe('admin DashboardView', () => {
     getActiveUsersTrend.mockReset()
     getUserGrowthRetention.mockReset()
     getUserSpendingRanking.mockReset()
+    getConcurrencyStats.mockReset().mockResolvedValue({ enabled: true, account: {} })
     listAdmins.mockReset().mockResolvedValue([{ id: 101 }, { id: 202 }])
 
     getSnapshotV2.mockImplementation(async (params) => ({
@@ -213,6 +218,14 @@ describe('admin DashboardView', () => {
   })
 
   it('refreshes summary cards and charts together and uses the returned snapshot bounds', async () => {
+    getConcurrencyStats.mockResolvedValueOnce({
+      enabled: true,
+      account: {
+        1: { current_in_use: 4, waiting_in_queue: 9 },
+        2: { current_in_use: 3, waiting_in_queue: 2 }
+      },
+      group: { 1: { current_in_use: 7 }, 2: { current_in_use: 4 } }
+    })
     const wrapper = mount(DashboardView, {
       global: {
         stubs: {
@@ -229,6 +242,9 @@ describe('admin DashboardView', () => {
     })
 
     await flushPromises()
+    const concurrency = wrapper.get('[data-testid="current-concurrency"]')
+    expect(concurrency.text()).toContain('admin.dashboard.currentConcurrency')
+    expect(concurrency.get('span').text()).toBe('7')
     expect(getSnapshotV2).toHaveBeenCalledTimes(1)
     expect(getSnapshotV2.mock.calls[0][0]).toEqual(expect.objectContaining({
       include_stats: true
@@ -243,6 +259,8 @@ describe('admin DashboardView', () => {
     await wrapper.get('[data-testid="admin-dashboard-chart-refresh"]').trigger('click')
     await flushPromises()
 
+    expect(getConcurrencyStats).toHaveBeenCalledTimes(2)
+    expect(concurrency.get('span').text()).toBe('0')
     expect(getSnapshotV2).toHaveBeenCalledTimes(2)
     expect(getSnapshotV2.mock.calls[1][0]).toEqual(expect.objectContaining({
       include_stats: true
@@ -251,6 +269,54 @@ describe('admin DashboardView', () => {
       start_time: '2026-06-01T11:00:05.123Z',
       end_time: '2026-06-02T11:00:05.123Z'
     }))
+  })
+
+  it('polls current concurrency only while visible and clears the value when the request fails', async () => {
+    vi.useFakeTimers()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const wrapper = mount(DashboardView, {
+        global: {
+          stubs: {
+            AppLayout: { template: '<div><slot /></div>' },
+            Icon: true,
+            DateRangePicker: true,
+            Select: true,
+            ModelDistributionChart: true,
+            TokenUsageTrend: true,
+            ActiveUsersTrend: true,
+            UserGrowthRetention: true
+          }
+        }
+      })
+      await flushPromises()
+
+      const value = wrapper.get('[data-testid="current-concurrency"]').get('span')
+      expect(value.text()).toBe('0')
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(getConcurrencyStats).toHaveBeenCalledTimes(1)
+
+      visibility.mockReturnValue('visible')
+      document.dispatchEvent(new Event('visibilitychange'))
+      getConcurrencyStats.mockResolvedValueOnce({ enabled: false, account: {} })
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(getConcurrencyStats).toHaveBeenCalledTimes(2)
+      expect(value.text()).toBe('—')
+
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(value.text()).toBe('0')
+
+      const failure = new Error('Concurrency unavailable')
+      getConcurrencyStats.mockRejectedValueOnce(failure)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(value.text()).toBe('—')
+      expect(consoleError).toHaveBeenCalledWith('Error loading dashboard current concurrency:', failure)
+    } finally {
+      visibility.mockRestore()
+      consoleError.mockRestore()
+      vi.useRealTimers()
+    }
   })
 
   it('retains the displayed query on failure and uses server bounds for a successful date range change', async () => {

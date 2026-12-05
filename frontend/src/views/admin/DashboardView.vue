@@ -147,7 +147,7 @@
             </template>
           </StatCard>
 
-          <!-- Performance (RPM/TPM) -->
+          <!-- Performance -->
           <div class="card relative p-4">
             <div class="flex items-center gap-3">
               <div class="absolute right-3 top-3 rounded-lg bg-violet-100 p-2 dark:bg-violet-900/30 sm:static">
@@ -173,11 +173,19 @@
                     <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.dashboard.recent1mActiveUsersUnit') }}</span>
                   </span>
                 </div>
-                <div class="flex items-baseline gap-2">
-                  <p class="text-sm font-semibold text-violet-600 dark:text-violet-400">
-                    <NumberTicker :value="stats.tpm" :format-fn="formatTokens" />
-                  </p>
-                  <span class="text-xs text-gray-500 dark:text-gray-400">TPM</span>
+                <div class="flex flex-wrap items-baseline gap-x-3">
+                  <div class="flex items-baseline gap-2">
+                    <p class="text-sm font-semibold text-violet-600 dark:text-violet-400">
+                      <NumberTicker :value="stats.tpm" :format-fn="formatTokens" />
+                    </p>
+                    <span class="text-xs text-gray-500 dark:text-gray-400">TPM</span>
+                  </div>
+                  <div class="flex items-baseline gap-1" data-testid="current-concurrency">
+                    <span class="text-sm font-semibold tabular-nums text-violet-600 dark:text-violet-400">
+                      {{ currentConcurrencyText }}
+                    </span>
+                    <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.dashboard.currentConcurrency') }}</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -282,9 +290,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { useAdminSettingsStore } from '@/stores/adminSettings'
 import { useAppStore } from '@/stores/app'
 
 const { t } = useI18n()
@@ -315,9 +325,14 @@ import UserGrowthRetention from '@/components/charts/UserGrowthRetention.vue'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 
 const appStore = useAppStore()
+const adminSettingsStore = useAdminSettingsStore()
 const router = useRouter()
 const { refreshBatchImageAccess } = useBatchImageAccess()
 const stats = ref<DashboardStats | null>(null)
+const currentConcurrency = ref<number | null>(null)
+const opsConcurrencyEnabled = computed(() =>
+  adminSettingsStore.opsMonitoringEnabled && adminSettingsStore.opsRealtimeMonitoringEnabled
+)
 // Start in the loading state so the first rendered frame contains the dashboard
 // skeleton instead of an empty container before onMounted starts the request.
 const loading = ref(true)
@@ -430,6 +445,12 @@ const formatNumber = (value: number | null | undefined): string => {
   return Math.round(toFiniteNumber(value)).toLocaleString()
 }
 
+const currentConcurrencyText = computed(() =>
+  opsConcurrencyEnabled.value && currentConcurrency.value !== null
+    ? currentConcurrency.value.toLocaleString()
+    : '—'
+)
+
 const formatCost = (value: number | null | undefined): string => {
   const safeValue = toFiniteNumber(value)
   if (safeValue >= 1000) {
@@ -484,6 +505,25 @@ const onDateRangeChange = (range: {
 }
 
 // Load data
+const concurrencyController = new AbortController()
+let concurrencyLoading = false
+const loadCurrentConcurrency = async () => {
+  if (!opsConcurrencyEnabled.value || concurrencyLoading) return
+  concurrencyLoading = true
+  try {
+    const response = await adminAPI.ops.getConcurrencyStats(undefined, undefined, concurrencyController.signal)
+    currentConcurrency.value = response.enabled
+      ? Object.values(response.account).reduce((total, account) => total + account.current_in_use, 0)
+      : null
+  } catch (error) {
+    if (concurrencyController.signal.aborted) return
+    currentConcurrency.value = null
+    console.error('Error loading dashboard current concurrency:', error)
+  } finally {
+    concurrencyLoading = false
+  }
+}
+
 const loadDashboardSnapshot = async (
   includeStats: boolean,
   range: DashboardRangeParams,
@@ -625,11 +665,19 @@ const refreshDashboard = async () => {
   await Promise.all([
     loadDashboardSnapshot(true, range, true),
     loadActiveUsersTrend(range),
-    loadUserSpendingRanking(range)
+    loadUserSpendingRanking(range),
+    loadCurrentConcurrency()
   ])
 }
 
+const visibility = useDocumentVisibility()
+useIntervalFn(() => {
+  if (visibility.value === 'visible') void loadCurrentConcurrency()
+}, 30_000)
+onBeforeUnmount(() => concurrencyController.abort())
+
 onMounted(async () => {
+  void loadCurrentConcurrency()
   void refreshBatchImageAccess()
   await loadDefaultExcludedAdminUsers()
   void Promise.all([loadDashboardStats(), loadUserGrowthRetention()])

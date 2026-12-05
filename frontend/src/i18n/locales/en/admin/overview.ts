@@ -22,6 +22,7 @@ export default {
       output: 'Output',
       cacheToday: 'Cache (Today)',
       performance: 'Performance',
+      currentConcurrency: 'Current concurrency',
       recent1mActiveUsers: 'users in last 1 min',
       recent1mActiveUsersUnit: 'U/M',
       avgResponse: 'Avg Response',

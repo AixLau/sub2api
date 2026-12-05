@@ -354,7 +354,11 @@ export interface OpsUserConcurrencyStatsResponse {
   timestamp?: string
 }
 
-export async function getConcurrencyStats(platform?: string, groupId?: number | null): Promise<OpsConcurrencyStatsResponse> {
+export async function getConcurrencyStats(
+  platform?: string,
+  groupId?: number | null,
+  signal?: AbortSignal
+): Promise<OpsConcurrencyStatsResponse> {
   const params: Record<string, any> = {}
   if (platform) {
     params.platform = platform
@@ -363,7 +367,7 @@ export async function getConcurrencyStats(platform?: string, groupId?: number | 
     params.group_id = groupId
   }
 
-  const { data } = await apiClient.get<OpsConcurrencyStatsResponse>('/admin/ops/concurrency', { params })
+  const { data } = await apiClient.get<OpsConcurrencyStatsResponse>('/admin/ops/concurrency', { params, signal })
   return data
 }
 

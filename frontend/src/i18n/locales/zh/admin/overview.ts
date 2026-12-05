@@ -26,6 +26,7 @@ export default {
       output: '输出',
       cacheToday: '今日缓存',
       performance: '性能指标',
+      currentConcurrency: '当前并发',
       recent1mActiveUsers: '近 1 分钟用户',
       recent1mActiveUsersUnit: 'U/M',
       avgResponse: '平均响应',
