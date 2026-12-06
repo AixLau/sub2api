@@ -299,6 +299,18 @@ export default {
         configTomlHint: 'Save config.toml and restart Codex to load the remote catalog. In local file mode, also download the catalog to the configured path.',
         note: 'Export SUB2API_API_KEY before starting Codex. The downloaded catalog contains model metadata only, not your API key.',
       },
+      desktopProxy: {
+        title: 'Codex desktop for Windows',
+        copyInstall: 'Copy setup prompt',
+        installPrompt: 'On this Windows x64 computer, download the AixLau Codex desktop proxy package from {url}. Verify that its SHA-256 is {sha}, then extract it and run Install.cmd. I will enter my AixLau API key in the local installer window. After setup, show me how to check background startup and open Codex from its original icon.',
+        description: 'Use an AixLau API key to activate once, then open Codex from its original icon after signing in to Windows.',
+        download: 'Download Windows x64 setup',
+        blocked: 'Desktop proxy access is disabled for this account.',
+        device: 'Device {id}',
+        revoke: 'Revoke device',
+        confirmRevoke: 'This device will no longer be able to open new proxy connections. Continue?',
+        error: 'Could not update the device list. Try again.'
+      },
       codexModelCatalog: {
         mode: 'Catalog source',
         remote: 'Remote catalog (Codex 0.156.0+)',

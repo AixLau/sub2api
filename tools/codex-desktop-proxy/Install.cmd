@@ -1,3 +1,3 @@
 @echo off
-"%~dp0AixLauCodexPilot.exe" install
+"%~dp0AixLauCodexDesktopSetup.exe" install
 pause

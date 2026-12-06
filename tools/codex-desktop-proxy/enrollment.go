@@ -1,0 +1,89 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const deviceAPI = "https://aixlau.me/api/v1/desktop-proxy/"
+
+var deviceClient = &http.Client{
+	Timeout: 12 * time.Second, Transport: &http.Transport{},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+func validDeviceCredential(user, token string) bool {
+	id, err := strconv.ParseInt(user, 10, 64)
+	if err != nil || id <= 0 || user != strconv.FormatInt(id, 10) || len(token) != 43 {
+		return false
+	}
+	data, err := base64.RawURLEncoding.Strict().DecodeString(token)
+	return err == nil && len(data) == 32
+}
+
+func exchangeAPIKey(ctx context.Context, key string) (string, error) {
+	if key == "" || len(key) > 128 {
+		return "", errors.New("Enter a valid AixLau API key.")
+	}
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, deviceAPI+"enroll", nil)
+	if err != nil {
+		return "", err
+	}
+	request.Header.Set("Authorization", "Bearer "+key)
+	response, err := deviceClient.Do(request)
+	if err != nil {
+		return "", fmt.Errorf("connect to aixlau.me for device authorization: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		switch response.StatusCode {
+		case http.StatusConflict:
+			return "", errors.New("Device limit reached. Revoke an old device in the AixLau API Keys page.")
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return "", errors.New("This API key is not eligible for desktop proxy access.")
+		default:
+			return "", fmt.Errorf("device authorization returned HTTP %d", response.StatusCode)
+		}
+	}
+	var result struct {
+		Code int `json:"code"`
+		Data struct {
+			User  string `json:"username"`
+			Token string `json:"credential"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&result); err != nil {
+		return "", fmt.Errorf("read device authorization: %w", err)
+	}
+	if result.Code != 0 || !validDeviceCredential(result.Data.User, result.Data.Token) {
+		return "", errors.New("The server returned an invalid device grant.")
+	}
+	return result.Data.User + ":" + result.Data.Token, nil
+}
+
+func releaseDevice(credential string) error {
+	request, err := http.NewRequest(http.MethodDelete, deviceAPI+"enrollment", nil)
+	if err != nil {
+		return err
+	}
+	user, token, _ := strings.Cut(credential, ":")
+	request.SetBasicAuth(user, token)
+	response, err := deviceClient.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("device revocation returned HTTP %d", response.StatusCode)
+	}
+	return nil
+}

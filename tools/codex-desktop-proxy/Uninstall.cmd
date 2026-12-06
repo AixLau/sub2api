@@ -1,3 +1,3 @@
 @echo off
-"%~dp0AixLauCodexPilot.exe" uninstall
+"%~dp0AixLauCodexDesktopSetup.exe" uninstall
 pause
