@@ -1,0 +1,94 @@
+name: Codex desktop proxy release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'New public release tag, for example codex-desktop-20261206.1'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: codex-desktop-proxy-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+      APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+      APPLE_DEVELOPER_ID_APPLICATION: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION }}
+      APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+      APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+      APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: tools/codex-desktop-proxy/go.mod
+          cache-dependency-path: tools/codex-desktop-proxy/go.sum
+
+      - name: Validate release inputs and signing credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$RELEASE_TAG" =~ ^codex-desktop-[0-9]{8}\.[0-9]+$ ]] || {
+            echo "release_tag must look like codex-desktop-YYYYMMDD.N"
+            exit 1
+          }
+          for name in \
+            APPLE_DEVELOPER_ID_P12_BASE64 \
+            APPLE_DEVELOPER_ID_P12_PASSWORD \
+            APPLE_DEVELOPER_ID_APPLICATION \
+            APPLE_NOTARY_KEY_BASE64 \
+            APPLE_NOTARY_KEY_ID \
+            APPLE_NOTARY_ISSUER_ID; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+
+      - name: Test desktop proxy
+        working-directory: tools/codex-desktop-proxy
+        run: |
+          go test -race ./...
+          go vet ./...
+
+      - name: Sign, notarize, and package release
+        shell: bash
+        run: tools/codex-desktop-proxy/release.sh
+
+      - name: Publish versioned release and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/codex-desktop-proxy-release-notes.md"
+          cat > "$notes" <<'EOF'
+          Windows x64 and macOS 14+ installer packages for the AixLau Codex desktop proxy.
+
+          The macOS setup app is signed with Developer ID, notarized by Apple, and stapled before packaging. The prompt on the API Keys page selects the installer for the current operating system.
+          EOF
+          gh release create "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Codex desktop proxy $RELEASE_TAG" \
+            --notes-file "$notes" \
+            tools/codex-desktop-proxy/dist/AixLau-Codex-Desktop-macOS-universal.zip \
+            tools/codex-desktop-proxy/dist/AixLau-Codex-Desktop-Windows-x64.zip \
+            tools/codex-desktop-proxy/dist/AixLau-Codex-Desktop-Relay-Linux-x64.zip \
+            tools/codex-desktop-proxy/dist/SHA256SUMS.txt

@@ -23,7 +23,22 @@ CGO_ENABLED=1 GOOS=darwin GOARCH=amd64 go build -trimpath -o AixLauCodexDesktopS
 xcrun lipo -create AixLauCodexDesktopSetup-arm64 AixLauCodexDesktopSetup-amd64 -output AixLauCodexDesktopSetup
 ```
 
-Windows 安装包包含两个 `.exe`、两个 `.cmd` 和本文档。Mac 安装包包含一个通用二进制和本文档。正式分发的 macOS 可执行文件需使用 Developer ID 签名和公证，再生成 ZIP 和 SHA-256。后台日志可通过各平台的 `status` 命令定位。
+Windows 安装包包含两个 `.exe`、两个 `.cmd` 和本文档。Mac 安装包包含经 Apple 公证并贴票的通用 `.app` 和本文档。后台日志可通过各平台的 `status` 命令定位。
+
+## macOS 签名与公证发布
+
+`.github/workflows/codex-desktop-proxy-release.yml` 只允许从 `main` 手动触发。工作流构建 Apple 芯片和 Intel 通用包，以 Developer ID 签名并启用 Hardened Runtime，再用 `notarytool` 公证。公证通过后把票据贴到 `.app`，重新打包、计算 SHA-256，并发布包含 Mac、Windows 和 222 中继包的版本。
+
+在 GitHub Actions Secrets 配置以下条目。P12 和 `.p8` 都要先做 Base64 编码。私钥和密码仅保存在 Actions Secrets，不提交到代码库。
+
+- `APPLE_DEVELOPER_ID_P12_BASE64` 和 `APPLE_DEVELOPER_ID_P12_PASSWORD`
+- `APPLE_DEVELOPER_ID_APPLICATION`，完整的 Developer ID Application 身份名称
+- `APPLE_NOTARY_KEY_BASE64`，App Store Connect API `.p8` 私钥
+- `APPLE_NOTARY_KEY_ID` 和 `APPLE_NOTARY_ISSUER_ID`
+
+准备好签名凭据后，从 `main` 手动运行该工作流，输入新的 `codex-desktop-YYYYMMDD.N` 版本标签。流水线通过签名、公证、贴票和完整性检查后才会公开发行版。
+
+在 9929 和 222 配置同一发行版的 Windows 与 Mac ZIP 下载地址及 SHA-256，并部署两个应用实例与 222 中继后，Codex 页面会生成一条按本机系统选择安装包的指令。
 
 1. 分别在 Windows 和 Mac 上把由同一站内入口生成的指令发给 Codex。完成安装后重启设备，登录后用原图标打开 Codex，确认后台自启和 PAC 生效。
 2. 对照客户端与中继日志，确认官方初始化请求的 HTTP 状态，查看顶部导航、侧栏和设置页是否显示简体中文。`CONNECT 200` 表示隧道建立。

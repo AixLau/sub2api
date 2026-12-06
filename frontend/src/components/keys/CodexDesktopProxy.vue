@@ -86,7 +86,7 @@ async function copyInstall() {
     const mac = state.value.mac_download_url ? t('keys.useKeyModal.desktopProxy.macSetup', {
       url: state.value.mac_download_url,
       sha: state.value.mac_download_sha256,
-      command: `printf '%s\\n' '${code}' | ./AixLauCodexDesktopSetup install`
+      command: `printf '%s\\n' '${code}' | ./AixLauCodexDesktopSetup.app/Contents/MacOS/AixLauCodexDesktopSetup install`
     }) : ''
     const prompt = [t('keys.useKeyModal.desktopProxy.installPrompt'), windows, mac,
       t('keys.useKeyModal.desktopProxy.verifySetup')].filter(Boolean).join(' ')

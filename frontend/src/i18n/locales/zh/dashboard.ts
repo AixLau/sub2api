@@ -308,7 +308,7 @@ export default {
         copyInstall: '复制安装指令',
         installPrompt: '请先检测这台电脑的原生操作系统和架构，只下载并运行下方匹配的一项。在 Windows 上请使用原生 PowerShell。当前设备没有对应安装包时请说明。',
         windowsSetup: 'Windows x64 下载 {url}，校验 SHA-256 {sha} 后解压，在解压目录用 PowerShell 运行 {command}。',
-        macSetup: 'macOS 14 及以上（Apple 芯片或 Intel）下载 {url}，校验 SHA-256 {sha} 后解压，在解压目录运行 chmod +x AixLauCodexDesktopSetup，再运行 {command}。如系统要求授权，请提示我在 macOS 对话框确认。',
+        macSetup: 'macOS 14 及以上（Apple 芯片或 Intel）下载 {url}，校验 SHA-256 {sha} 后解压，在解压目录运行 {command}。如系统要求授权，请提示我在 macOS 对话框确认。',
         verifySetup: '安装完成后运行同一程序的 status，告诉我登录自启、PAC 和转发器的检查结果，并提示我完全退出 Codex 后从官方原图标重新打开。模型继续直连 aixlau.me。',
         description: '复制一句话发给 Codex，按当前设备自动安装。安装码 10 分钟内有效。',
         setupError: '生成安装指令失败。请确认当前 API Key 可用后重试。',

@@ -304,7 +304,7 @@ export default {
         copyInstall: 'Copy setup prompt',
         installPrompt: 'Detect the native operating system and architecture of this computer. Download and run only the matching installer below. On Windows, use native PowerShell. Report if there is no installer for this device.',
         windowsSetup: 'For Windows x64, download {url}, verify SHA-256 {sha}, extract it and run {command} in PowerShell from the extracted directory.',
-        macSetup: 'For macOS 14 or later (Apple silicon or Intel), download {url}, verify SHA-256 {sha}, extract it, then run chmod +x AixLauCodexDesktopSetup and {command} from that directory. If macOS requests authorization, tell me to approve it in the system dialog.',
+        macSetup: 'For macOS 14 or later (Apple silicon or Intel), download {url}, verify SHA-256 {sha}, extract it, then run {command} from that directory. If macOS requests authorization, tell me to approve it in the system dialog.',
         verifySetup: 'Run the same executable with status and report the login startup, PAC and forwarding checks. Ask me to quit Codex completely and reopen it from its original icon. Model requests connect directly to aixlau.me.',
         description: 'Send one setup prompt to Codex to install the version for this device. The setup code expires in 10 minutes.',
         setupError: 'Could not create a setup prompt. Check that the selected API key is active and try again.',

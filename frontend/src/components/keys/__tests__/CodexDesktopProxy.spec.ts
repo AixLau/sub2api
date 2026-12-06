@@ -56,7 +56,7 @@ describe('CodexDesktopProxy', () => {
     expect(prompt).toContain(digest)
     expect(prompt).toContain(macURL)
     expect(prompt).toContain(macDigest)
-    expect(prompt).toContain(JSON.stringify(`printf '%s\\n' '${code}' | ./AixLauCodexDesktopSetup install`))
+    expect(prompt).toContain(JSON.stringify(`printf '%s\\n' '${code}' | ./AixLauCodexDesktopSetup.app/Contents/MacOS/AixLauCodexDesktopSetup install`))
     expect(issue).toHaveBeenCalledTimes(1)
     expect(prompt).toContain(JSON.stringify(`"${code}" | & ".\\AixLauCodexDesktopSetup.exe" install`))
     expect(prompt).not.toContain(apiKey)
