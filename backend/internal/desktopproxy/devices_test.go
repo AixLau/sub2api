@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
@@ -140,7 +141,7 @@ func TestDesktopProxyAuthorizationTracksKeyAndDeviceRevocation(t *testing.T) {
 	store := testDeviceStore(t)
 	router := gin.New()
 	key := &service.APIKey{ID: 42, UserID: 7, Status: service.StatusAPIKeyActive, User: &service.User{Status: service.StatusActive}, Group: &service.Group{Status: service.StatusActive, Platform: service.PlatformOpenAI}}
-	h := routes{store: store, edgeSecret: "integration-secret-not-real-or-published", keys: keyReaderFunc(func(_ context.Context, id int64) (*service.APIKey, error) {
+	h := routes{store: store, settings: config.DesktopProxyConfig{EdgeSecret: "integration-secret-not-real-or-published"}, keys: keyReaderFunc(func(_ context.Context, id int64) (*service.APIKey, error) {
 		if id != key.ID {
 			return nil, service.ErrAPIKeyNotFound
 		}
@@ -164,13 +165,13 @@ func TestDesktopProxyAuthorizationTracksKeyAndDeviceRevocation(t *testing.T) {
 		}
 	}
 	check(http.MethodPost, "/authorize", "", token, http.StatusNotFound)
-	check(http.MethodPost, "/authorize", h.edgeSecret, "model-api-key", http.StatusUnauthorized)
-	check(http.MethodPost, "/authorize", h.edgeSecret, token, http.StatusNoContent)
+	check(http.MethodPost, "/authorize", h.settings.EdgeSecret, "model-api-key", http.StatusUnauthorized)
+	check(http.MethodPost, "/authorize", h.settings.EdgeSecret, token, http.StatusNoContent)
 	key.Status = service.StatusAPIKeyDisabled
-	check(http.MethodPost, "/authorize", h.edgeSecret, token, http.StatusUnauthorized)
+	check(http.MethodPost, "/authorize", h.settings.EdgeSecret, token, http.StatusUnauthorized)
 	key.Status = service.StatusAPIKeyActive
 	check(http.MethodDelete, "/enrollment", "", token, http.StatusNoContent)
-	check(http.MethodPost, "/authorize", h.edgeSecret, token, http.StatusUnauthorized)
+	check(http.MethodPost, "/authorize", h.settings.EdgeSecret, token, http.StatusUnauthorized)
 }
 
 func TestDesktopProxySetupCodeExpiresAndCanBeUsedOnlyOnce(t *testing.T) {

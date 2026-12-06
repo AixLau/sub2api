@@ -29,13 +29,15 @@ describe('CodexDesktopProxy', () => {
     expect(wrapper.find('section').exists()).toBe(false)
   })
 
-  it('copies the download, digest and one-time code, and revokes only the selected device', async () => {
+  it('copies both platform installers with one shared code, and revokes only the selected device', async () => {
     const url = 'https://example.org/codex.zip'
     const digest = 'd'.repeat(64)
+    const macURL = 'https://example.org/codex-mac.zip'
+    const macDigest = 'e'.repeat(64)
     const id = 'a'.repeat(64)
     get
-      .mockResolvedValueOnce({ data: { download_url: url, download_sha256: digest, blocked: false, devices: [{ id, created_at: 1796510000 }] } })
-      .mockResolvedValueOnce({ data: { download_url: url, download_sha256: digest, blocked: false, devices: [] } })
+      .mockResolvedValueOnce({ data: { download_url: url, download_sha256: digest, mac_download_url: macURL, mac_download_sha256: macDigest, blocked: false, devices: [{ id, created_at: 1796510000 }] } })
+      .mockResolvedValueOnce({ data: { download_url: url, download_sha256: digest, mac_download_url: macURL, mac_download_sha256: macDigest, blocked: false, devices: [] } })
     const code = 'c'.repeat(43)
     const issue = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: { setup_code: code } }) })
     vi.stubGlobal('fetch', issue)
@@ -52,6 +54,10 @@ describe('CodexDesktopProxy', () => {
     const prompt = copy.mock.calls[0][0] as string
     expect(prompt).toContain(url)
     expect(prompt).toContain(digest)
+    expect(prompt).toContain(macURL)
+    expect(prompt).toContain(macDigest)
+    expect(prompt).toContain(JSON.stringify(`printf '%s\\n' '${code}' | ./AixLauCodexDesktopSetup install`))
+    expect(issue).toHaveBeenCalledTimes(1)
     expect(prompt).toContain(JSON.stringify(`"${code}" | & ".\\AixLauCodexDesktopSetup.exe" install`))
     expect(prompt).not.toContain(apiKey)
     await wrapper.findAll('button')[1].trigger('click')

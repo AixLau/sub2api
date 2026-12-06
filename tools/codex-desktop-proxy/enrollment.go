@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -93,6 +96,37 @@ func releaseDevice(credential string) error {
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("device revocation returned HTTP %d", response.StatusCode)
+	}
+	return nil
+}
+
+func enrollmentCredential() (string, error) {
+	line, err := bufio.NewReader(io.LimitReader(os.Stdin, 96)).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("read desktop proxy setup code: %w", err)
+	}
+	return redeemSetupCode(context.Background(), strings.TrimSpace(line))
+}
+
+func credentialDialer(credential string) (tunnelDialer, error) {
+	username, token, ok := strings.Cut(credential, ":")
+	if !ok || !validDeviceCredential(username, token) {
+		return tunnelDialer{}, errors.New("A desktop proxy device grant is required.")
+	}
+	return newTunnelDialer(username, token), nil
+}
+
+func checkUpstream(dialer tunnelDialer) error {
+	const target = "ab.chatgpt.com"
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	conn, _, err := dialer.open(ctx, target+":443")
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if err := tls.Client(conn, &tls.Config{ServerName: target, MinVersion: tls.VersionTLS12}).HandshakeContext(ctx); err != nil {
+		return fmt.Errorf("verify the official HTTPS endpoint through 222: %w", err)
 	}
 	return nil
 }

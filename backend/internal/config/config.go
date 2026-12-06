@@ -70,9 +70,11 @@ const DefaultModelsListReadMaxBytes int64 = 8 * 1024 * 1024
 
 // DesktopProxyConfig enables the restricted desktop proxy when configured.
 type DesktopProxyConfig struct {
-	EdgeSecret     string `mapstructure:"edge_secret" json:"-"`
-	DownloadURL    string `mapstructure:"download_url"`
-	DownloadSHA256 string `mapstructure:"download_sha256"`
+	EdgeSecret        string `mapstructure:"edge_secret" json:"-"`
+	DownloadURL       string `mapstructure:"download_url"`
+	DownloadSHA256    string `mapstructure:"download_sha256"`
+	MacDownloadURL    string `mapstructure:"mac_download_url"`
+	MacDownloadSHA256 string `mapstructure:"mac_download_sha256"`
 }
 
 type Config struct {
@@ -2060,6 +2062,8 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 	viper.SetDefault("desktop_proxy.edge_secret", "")
 	viper.SetDefault("desktop_proxy.download_url", "")
 	viper.SetDefault("desktop_proxy.download_sha256", "")
+	viper.SetDefault("desktop_proxy.mac_download_url", "")
+	viper.SetDefault("desktop_proxy.mac_download_sha256", "")
 	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 
 	if tz, ok := os.LookupEnv("TZ"); ok && strings.TrimSpace(tz) != "" {
@@ -3007,17 +3011,23 @@ func (c *Config) Validate() error {
 	if secret := c.DesktopProxy.EdgeSecret; secret != "" && len(secret) < 32 {
 		return fmt.Errorf("desktop_proxy.edge_secret must contain at least 32 bytes")
 	}
-	if download := c.DesktopProxy.DownloadURL; download != "" {
-		u, err := url.Parse(download)
+	for _, artifact := range []struct{ name, url, sha256 string }{
+		{"download", c.DesktopProxy.DownloadURL, c.DesktopProxy.DownloadSHA256},
+		{"mac_download", c.DesktopProxy.MacDownloadURL, c.DesktopProxy.MacDownloadSHA256},
+	} {
+		if artifact.url == "" && artifact.sha256 == "" {
+			continue
+		}
+		u, err := url.Parse(artifact.url)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-			return fmt.Errorf("desktop_proxy.download_url must be an HTTPS URL without credentials or a fragment")
+			return fmt.Errorf("desktop_proxy.%s_url must be an HTTPS URL without credentials or a fragment", artifact.name)
 		}
 		if c.DesktopProxy.EdgeSecret == "" {
-			return fmt.Errorf("desktop_proxy.download_url requires desktop_proxy.edge_secret")
+			return fmt.Errorf("desktop_proxy.%s_url requires desktop_proxy.edge_secret", artifact.name)
 		}
-		decoded, err := hex.DecodeString(c.DesktopProxy.DownloadSHA256)
+		decoded, err := hex.DecodeString(artifact.sha256)
 		if err != nil || len(decoded) != 32 {
-			return fmt.Errorf("desktop_proxy.download_sha256 must be a SHA-256 digest")
+			return fmt.Errorf("desktop_proxy.%s_sha256 must be a SHA-256 digest", artifact.name)
 		}
 	}
 

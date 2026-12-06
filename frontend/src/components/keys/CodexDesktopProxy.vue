@@ -1,11 +1,11 @@
 <template>
-  <section v-if="state && (state.download_url || state.devices.length)" class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-dark-700">
+  <section v-if="state && (hasInstaller || state.devices.length)" class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-dark-700">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h3 class="text-sm font-medium">{{ t('keys.useKeyModal.desktopProxy.title') }}</h3>
         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('keys.useKeyModal.desktopProxy.description') }}</p>
       </div>
-      <button v-if="state.download_url && !state.blocked" type="button" class="btn btn-primary text-xs" :disabled="issuing" @click="copyInstall">
+      <button v-if="hasInstaller && !state.blocked" type="button" class="btn btn-primary text-xs" :disabled="issuing" @click="copyInstall">
         {{ copied ? t('keys.useKeyModal.copied') : t('keys.useKeyModal.desktopProxy.copyInstall') }}
       </button>
     </div>
@@ -33,6 +33,8 @@ import { useClipboard } from '@/composables/useClipboard'
 interface ProxyState {
   download_url: string
   download_sha256: string
+  mac_download_url?: string
+  mac_download_sha256?: string
   blocked: boolean
   devices: { id: string; created_at: number }[]
 }
@@ -41,6 +43,7 @@ const props = defineProps<{ apiKey: string }>()
 const { t, locale } = useI18n()
 const dateFormat = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }))
 const state = ref<ProxyState>()
+const hasInstaller = computed(() => Boolean(state.value?.download_url || state.value?.mac_download_url))
 const { copyToClipboard, copied } = useClipboard()
 const issuing = ref(false)
 const setupFailed = ref(false)
@@ -75,11 +78,18 @@ async function copyInstall() {
     const payload = await response.json()
     const code: unknown = payload?.data?.setup_code
     if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(code)) throw new Error('Invalid setup code')
-    const prompt = t('keys.useKeyModal.desktopProxy.installPrompt', {
+    const windows = state.value.download_url ? t('keys.useKeyModal.desktopProxy.windowsSetup', {
       url: state.value.download_url,
       sha: state.value.download_sha256,
       command: `"${code}" | & ".\\AixLauCodexDesktopSetup.exe" install`
-    })
+    }) : ''
+    const mac = state.value.mac_download_url ? t('keys.useKeyModal.desktopProxy.macSetup', {
+      url: state.value.mac_download_url,
+      sha: state.value.mac_download_sha256,
+      command: `printf '%s\\n' '${code}' | ./AixLauCodexDesktopSetup install`
+    }) : ''
+    const prompt = [t('keys.useKeyModal.desktopProxy.installPrompt'), windows, mac,
+      t('keys.useKeyModal.desktopProxy.verifySetup')].filter(Boolean).join(' ')
     if (!(await copyToClipboard(prompt))) manualCopy.value = prompt
   } catch {
     if (!controller.signal.aborted) setupFailed.value = true

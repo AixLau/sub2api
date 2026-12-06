@@ -190,7 +190,9 @@ func serveProxy(dialer tunnelDialer, onListening func()) error {
 		MaxHeaderBytes:    12 << 10,
 	}
 	log.Printf("Listening on %s", listenAddress)
-	go onListening()
+	if onListening != nil {
+		go onListening()
+	}
 	return server.Serve(listener)
 }
 

@@ -277,7 +277,7 @@
           </p>
         </section>
 
-        <CodexDesktopProxy v-if="show && apiKey && showCodexAuthMode && activeTab === 'windows'" :api-key="apiKey" />
+        <CodexDesktopProxy v-if="show && apiKey && showCodexAuthMode" :api-key="apiKey" />
 
         <!-- Usage Note -->
         <div v-if="showPlatformNote" class="flex items-start gap-3 p-3 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800">

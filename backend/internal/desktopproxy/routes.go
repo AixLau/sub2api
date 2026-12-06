@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -23,20 +24,18 @@ type apiKeyReader interface {
 }
 
 type routes struct {
-	store      deviceStore
-	keys       apiKeyReader
-	edgeSecret string
-	download   string
-	digest     string
+	store    deviceStore
+	keys     apiKeyReader
+	settings config.DesktopProxyConfig
 }
 
-func Register(v1 *gin.RouterGroup, keys *service.APIKeyService, client *redis.Client, secret, download, digest string,
+func Register(v1 *gin.RouterGroup, keys *service.APIKeyService, client *redis.Client, cfg config.DesktopProxyConfig,
 	apiKey middleware.APIKeyAuthMiddleware, user middleware.JWTAuthMiddleware, admin middleware.AdminAuthMiddleware, audit middleware.AuditLogMiddleware, limit *middleware.PanelRateLimiter, settings *service.SettingService,
 ) {
-	if len(secret) < 32 || keys == nil || client == nil {
+	if len(cfg.EdgeSecret) < 32 || keys == nil || client == nil {
 		return
 	}
-	h := routes{store: deviceStore{redis: client}, keys: keys, edgeSecret: secret, download: download, digest: digest}
+	h := routes{store: deviceStore{redis: client}, keys: keys, settings: cfg}
 	v1.POST("/desktop-proxy/setup-code", gin.HandlerFunc(apiKey), h.issueSetup)
 	v1.POST("/desktop-proxy/enroll", limit.PublicIP(), h.enroll)
 	v1.POST("/desktop-proxy/authorize", h.authorize)
@@ -134,7 +133,7 @@ func (h routes) revokeEnrollment(c *gin.Context) {
 }
 
 func (h routes) authorize(c *gin.Context) {
-	if subtle.ConstantTimeCompare([]byte(c.GetHeader("X-Desktop-Proxy-Secret")), []byte(h.edgeSecret)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(c.GetHeader("X-Desktop-Proxy-Secret")), []byte(h.settings.EdgeSecret)) != 1 {
 		c.Status(http.StatusNotFound)
 		return
 	}
@@ -198,7 +197,14 @@ func (h routes) list(admin bool) gin.HandlerFunc {
 			return
 		}
 		c.Header("Cache-Control", "no-store")
-		response.Success(c, gin.H{"devices": devices, "blocked": blocked != 0, "download_url": h.download, "download_sha256": h.digest})
+		response.Success(c, gin.H{
+			"devices":             devices,
+			"blocked":             blocked != 0,
+			"download_url":        h.settings.DownloadURL,
+			"download_sha256":     h.settings.DownloadSHA256,
+			"mac_download_url":    h.settings.MacDownloadURL,
+			"mac_download_sha256": h.settings.MacDownloadSHA256,
+		})
 	}
 }
 
