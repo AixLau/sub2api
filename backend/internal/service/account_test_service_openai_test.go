@@ -603,6 +603,25 @@ func TestAccountTestService_OpenAI401SetsPermanentErrorOnly(t *testing.T) {
 	require.Nil(t, account.RateLimitResetAt)
 }
 
+func TestAccountTestService_OpenAIWrappedConcurrencyOverloadKeepsAccountActive(t *testing.T) {
+	c, _ := newTestContext()
+	repo := &openAIAccountTestRepo{}
+	upstream := &queuedHTTPUpstream{responses: []*http.Response{
+		newJSONResponse(http.StatusUnauthorized, openAIWrappedConcurrencyOverloadBody),
+	}}
+	svc := &AccountTestService{accountRepo: repo, httpUpstream: upstream}
+	account := &Account{
+		ID: 565, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true,
+		Credentials: map[string]any{"access_token": "test-token"},
+	}
+
+	err := svc.testOpenAIAccountConnection(c, account, "gpt-5.4", "", "")
+	require.EqualError(t, err, "Too many concurrent requests")
+	require.Zero(t, repo.setErrorID)
+	require.Zero(t, repo.rateLimitedID)
+	require.Equal(t, StatusActive, account.Status)
+}
+
 func TestAccountTestService_OpenAIAPIKeyResponsesUsesCodexProbeHeaders(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx, _ := newTestContext()

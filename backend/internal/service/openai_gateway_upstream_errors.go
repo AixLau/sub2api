@@ -245,6 +245,23 @@ func isOpenAICapacityShedMessage(text string) bool {
 		strings.Contains(lower, "servers are currently overloaded")
 }
 
+const openAIConcurrentRequestsOverloadMessage = "Too many concurrent requests"
+
+// The Codex upstream can wrap a concurrency rejection from its auth dependency
+// in a 401. Require the explicit inner 503 and error before bypassing auth policy.
+func isOpenAIWrappedConcurrencyOverload(statusCode int, body []byte) bool {
+	if statusCode != http.StatusUnauthorized || gjson.GetBytes(body, "error.type").String() != "authentication_error" {
+		return false
+	}
+	message := strings.TrimSpace(gjson.GetBytes(body, "error.message").String())
+	inner, ok := strings.CutPrefix(message, "authentication failed (status=503):")
+	if !ok || !gjson.Valid(inner) || gjson.Get(inner, "error").String() != openAIConcurrentRequestsOverloadMessage {
+		return false
+	}
+	return gjson.ValidBytes(body) && extractUpstreamErrorCode(body) == "" &&
+		gjson.GetBytes(body, "detail").String() != "Unauthorized" && !isOpenAIUpstreamAccessStateError("", body)
+}
+
 // isOpenAIProcessingFailure recognizes the provider's transient processing
 // failure, including the semantic 502 carried inside an HTTP 200 SSE stream.
 // Only error fields are authoritative; echoed request content is not evidence.
@@ -642,6 +659,8 @@ func setOpenAITransientFailureRetry(failure *UpstreamFailoverError, reason Gatew
 }
 
 const (
+	openAIWrappedConcurrencyOverloadReason = GatewayFailureReason("openai_upstream_concurrency_overload")
+
 	// OpenAIResponseProtectionUnavailableReason identifies the provider-side
 	// response protection dependency outage. It is deliberately exact: generic
 	// 5xx responses retain the existing account failover policy.
@@ -701,6 +720,20 @@ func (s *OpenAIGatewayService) newOpenAIAccountFailoverErrorWithClassificationHe
 	shouldDisable bool,
 	retryableOnSameAccount bool,
 ) *UpstreamFailoverError {
+	if account != nil && account.Platform == PlatformOpenAI && isOpenAIWrappedConcurrencyOverload(statusCode, responseBody) {
+		// The upstream does not disclose the scope of this concurrency limit.
+		// Switch accounts without replaying the request on the rejected account.
+		return &UpstreamFailoverError{
+			StatusCode:             statusCode,
+			ResponseBody:           responseBody,
+			ResponseHeaders:        responseHeaders.Clone(),
+			RequestScopedTransient: true,
+			Reason:                 openAIWrappedConcurrencyOverloadReason,
+			NextAccountAction:      NextAccountRetry,
+			ClientStatusCode:       http.StatusServiceUnavailable,
+			ClientMessage:          openAIConcurrentRequestsOverloadMessage,
+		}
+	}
 	oauth429Retry := s.shouldRetryOpenAIOAuth429OnSameAccountWithResponse(account, statusCode, shouldDisable, classificationHeaders, responseBody)
 	failoverErr := newOpenAIUpstreamFailoverError(
 		statusCode,
@@ -803,7 +836,8 @@ func (e *UpstreamFailoverError) IsOpenAIRequestBodyTooLarge() bool {
 // IsOpenAICapacityShed reports whether typed client fields were derived from a
 // recognized provider overload rather than supplied by an unrelated failure.
 func (e *UpstreamFailoverError) IsOpenAICapacityShed() bool {
-	return e != nil && e.RequestScopedTransient && isOpenAIRequestScopedCapacityShed("", e.ResponseBody)
+	return e != nil && e.RequestScopedTransient &&
+		(e.Reason == openAIWrappedConcurrencyOverloadReason || isOpenAIRequestScopedCapacityShed("", e.ResponseBody))
 }
 
 func marshalOpenAIUpstreamJSON(v any) ([]byte, error) {

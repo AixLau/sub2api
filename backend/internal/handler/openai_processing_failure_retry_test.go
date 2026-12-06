@@ -31,6 +31,39 @@ func processingRetrySuccess() *http.Response {
 
 const overloadFailureEvent = "event: response.failed\ndata: " + `{"type":"response.failed","response":{"id":"resp_overloaded","status":"failed","output":[],"error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}}` + "\n\n"
 
+func TestOpenAIWrappedConcurrencyOverloadSwitchesAccountOrReturns503(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		maxSwitches int
+		accounts    []int64
+		status      int
+		message     string
+	}{
+		{"switches accounts", 1, []int64{1, 2}, http.StatusOK, "recovered"},
+		{"no switches left", 0, []int64{1}, http.StatusServiceUnavailable, "Too many concurrent requests"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			upstream := newAstraProCapturedUpstream(&http.Response{
+				StatusCode: http.StatusUnauthorized,
+				Header:     http.Header{"Content-Type": {"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"error":{"type":"authentication_error","message":"authentication failed (status=503): {\"error\":\"Too many concurrent requests\"}"}}`)),
+			}, processingRetrySuccess())
+			h := newOpenAIResponsesFailoverTestHandler(t, upstream)
+			h.maxAccountSwitches = tt.maxSwitches
+			c, rec := newAstraProFailoverContext(t, `{"model":"gpt-6-astra","stream":false,"input":"hello"}`)
+			markForwardableModerationReceipt(c, "openai_responses")
+
+			h.Responses(c)
+
+			_, accounts, _ := upstream.snapshot()
+			require.Equal(t, tt.accounts, accounts)
+			require.Equal(t, tt.status, rec.Code)
+			require.Contains(t, rec.Body.String(), tt.message)
+			require.NotContains(t, rec.Body.String(), "authentication failed")
+		})
+	}
+}
+
 func TestOpenAIOverloadAfterEmptyEventsRetriesSameOAuthAccount(t *testing.T) {
 	stream := "data: " + `{"type":"response.created","response":{"id":"resp_overloaded"}}` + "\n\n" +
 		"data: " + `{"type":"response.output_item.done","item":{"type":"reasoning","summary":[]}}` + "\n\n" +

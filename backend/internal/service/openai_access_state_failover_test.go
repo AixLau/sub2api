@@ -14,6 +14,86 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const openAIWrappedConcurrencyOverloadBody = `{"error":{"code":null,"message":"authentication failed (status=503): {\"error\":\"Too many concurrent requests\"}","param":null,"type":"authentication_error"}}`
+
+func TestOpenAIWrappedConcurrencyOverloadClassification(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		body string
+	}{
+		{"wrong inner status", strings.Replace(openAIWrappedConcurrencyOverloadBody, "status=503", "status=401", 1)},
+		{"different inner error", strings.Replace(openAIWrappedConcurrencyOverloadBody, "Too many concurrent requests", "Service unavailable", 1)},
+		{"echoed outside the error", `{"error":{"type":"authentication_error","message":"Bad token"},"echo":` + openAIWrappedConcurrencyOverloadBody + `}`},
+		{"malformed nested JSON", strings.Replace(openAIWrappedConcurrencyOverloadBody, `requests\"}`, `requests\"`, 1)},
+		{"revoked token", strings.Replace(openAIWrappedConcurrencyOverloadBody, `"code":null`, `"code":"token_revoked"`, 1)},
+		{"unauthorized detail", `{"detail":"Unauthorized",` + openAIWrappedConcurrencyOverloadBody[1:]},
+		{"disabled workspace", `{"detail":{"code":"deactivated_workspace"},` + openAIWrappedConcurrencyOverloadBody[1:]},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			require.False(t, isOpenAIWrappedConcurrencyOverload(http.StatusUnauthorized, []byte(tt.body)))
+		})
+	}
+	require.True(t, isOpenAIWrappedConcurrencyOverload(http.StatusUnauthorized, []byte(openAIWrappedConcurrencyOverloadBody)))
+	require.False(t, isOpenAIWrappedConcurrencyOverload(http.StatusBadRequest, []byte(openAIWrappedConcurrencyOverloadBody)))
+}
+
+func TestOpenAIWrappedConcurrencyOverloadHTTPFailover(t *testing.T) {
+	for _, endpoint := range []string{"/v1/chat/completions", "/v1/responses"} {
+		t.Run(endpoint, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			body := []byte(`{"model":"gpt-6.2-sol","instructions":"Test","input":"Hello","stream":false}`)
+			if endpoint == "/v1/chat/completions" {
+				body = []byte(`{"model":"gpt-6.2-sol","messages":[{"role":"user","content":"Hello"}]}`)
+			}
+			c.Request = httptest.NewRequest(http.MethodPost, endpoint, nil)
+			c.Request.Header.Set("Content-Type", "application/json")
+			upstream := &httpUpstreamRecorder{resp: &http.Response{
+				StatusCode: http.StatusUnauthorized,
+				Header:     http.Header{"Content-Type": {"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(openAIWrappedConcurrencyOverloadBody)),
+			}}
+			repo := &openAIAuthPolicyAccountRepo{}
+			cfg := &config.Config{}
+			svc := &OpenAIGatewayService{
+				cfg: cfg, httpUpstream: upstream,
+				rateLimitService: NewRateLimitService(repo, nil, cfg, nil, nil),
+			}
+			account := &Account{
+				ID: 565, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true,
+				Credentials: map[string]any{"access_token": "test-token", "refresh_token": "test-refresh"},
+				Extra:       map[string]any{"openai_passthrough": true},
+			}
+
+			var err error
+			if endpoint == "/v1/chat/completions" {
+				_, err = svc.ForwardAsChatCompletions(c.Request.Context(), c, account, body, "", "")
+			} else {
+				_, err = svc.Forward(c.Request.Context(), c, account, body)
+			}
+			var failover *UpstreamFailoverError
+			require.ErrorAs(t, err, &failover)
+			require.True(t, failover.IsOpenAICapacityShed())
+			require.True(t, failover.ShouldRetryNextAccount())
+			require.False(t, failover.RetryableOnSameAccount)
+			require.False(t, failover.ShouldReportAccountScheduleFailure())
+			require.Equal(t, http.StatusServiceUnavailable, failover.ClientStatusCode)
+			require.Equal(t, "Too many concurrent requests", failover.ClientMessage)
+			require.Equal(t, http.StatusUnauthorized, failover.StatusCode)
+			require.Equal(t, openAIWrappedConcurrencyOverloadBody, string(failover.ResponseBody))
+			ops, ok := c.Get(OpsUpstreamErrorsKey)
+			require.True(t, ok)
+			events := ops.([]*OpsUpstreamErrorEvent)
+			require.Len(t, events, 1)
+			require.Equal(t, http.StatusUnauthorized, events[0].UpstreamStatusCode)
+			require.Contains(t, events[0].Message, "Too many concurrent requests")
+			require.Zero(t, repo.tempCalls)
+			require.Zero(t, repo.setErrorCalls)
+			require.False(t, svc.isOpenAIAccountRuntimeBlocked(account))
+			require.False(t, c.Writer.Written())
+		})
+	}
+}
+
 type openAIStream403AccountRepo struct {
 	AccountRepository
 	setErrorCalls int

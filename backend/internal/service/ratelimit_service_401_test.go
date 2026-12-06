@@ -97,6 +97,19 @@ func (r *tokenCacheInvalidatorRecorder) InvalidateToken(ctx context.Context, acc
 	return r.err
 }
 
+func TestRateLimitService_OpenAIWrappedConcurrencyOverloadLeavesCredentialsAndStateAlone(t *testing.T) {
+	repo := &rateLimitAccountRepoStub{}
+	invalidator := &tokenCacheInvalidatorRecorder{}
+	svc := NewRateLimitService(repo, nil, &config.Config{}, nil, nil)
+	svc.SetTokenCacheInvalidator(invalidator)
+	account := &Account{ID: 565, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true}
+
+	require.False(t, svc.HandleUpstreamError(context.Background(), account, http.StatusUnauthorized, nil, []byte(openAIWrappedConcurrencyOverloadBody)))
+	require.Empty(t, invalidator.accounts)
+	require.Zero(t, repo.tempCalls)
+	require.Zero(t, repo.setErrorCalls)
+}
+
 func TestRateLimitService_HandleUpstreamError_OAuth401SetsTempUnschedulable(t *testing.T) {
 	t.Run("gemini", func(t *testing.T) {
 		repo := &rateLimitAccountRepoStub{}
