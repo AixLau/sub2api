@@ -16,6 +16,7 @@ app_path="$work_dir/AixLauCodexDesktopSetup.app"
 pre_notary_zip="$work_dir/AixLauCodexDesktopSetup-pre-notary.zip"
 windows_stage="$work_dir/windows"
 relay_stage="$work_dir/relay"
+mac_verify_dir="$work_dir/mac-verify"
 keychain_created=false
 
 cleanup() {
@@ -174,6 +175,15 @@ cp \
   "$relay_stage/"
 ditto -c -k "$windows_stage" "$output_dir/AixLau-Codex-Desktop-Windows-x64.zip"
 ditto -c -k "$relay_stage" "$output_dir/AixLau-Codex-Desktop-Relay-Linux-x64.zip"
+
+mkdir -m 0700 "$mac_verify_dir"
+ditto -x -k \
+  "$output_dir/AixLau-Codex-Desktop-macOS-universal.zip" \
+  "$mac_verify_dir"
+packaged_app="$mac_verify_dir/AixLauCodexDesktopSetup.app"
+codesign --verify --strict --deep --verbose=2 "$packaged_app"
+xcrun stapler validate --verbose "$packaged_app"
+spctl --assess --type execute --verbose=2 "$packaged_app"
 
 (
   cd "$output_dir"
