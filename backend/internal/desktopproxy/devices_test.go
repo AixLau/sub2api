@@ -172,3 +172,89 @@ func TestDesktopProxyAuthorizationTracksKeyAndDeviceRevocation(t *testing.T) {
 	check(http.MethodDelete, "/enrollment", "", token, http.StatusNoContent)
 	check(http.MethodPost, "/authorize", h.edgeSecret, token, http.StatusUnauthorized)
 }
+
+func TestDesktopProxySetupCodeExpiresAndCanBeUsedOnlyOnce(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	store := deviceStore{redis: client}
+	ctx := t.Context()
+	code, err := store.issueSetup(ctx, 7, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if server.Exists(setupKeyPrefix + code) {
+		t.Fatal("cleartext setup code stored")
+	}
+	var accepted atomic.Int64
+	var attempts sync.WaitGroup
+	for range 12 {
+		attempts.Go(func() {
+			grant, err := store.takeSetup(ctx, code)
+			if err == nil {
+				if grant.UserID != 7 || grant.KeyID != 42 {
+					t.Errorf("wrong setup scope: %+v", grant)
+				}
+				accepted.Add(1)
+			} else if !errors.Is(err, redis.Nil) {
+				t.Error(err)
+			}
+		})
+	}
+	attempts.Wait()
+	if accepted.Load() != 1 {
+		t.Fatalf("accepted %d attempts", accepted.Load())
+	}
+	code, err = store.issueSetup(ctx, 7, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.FastForward(setupTTL + time.Second)
+	if _, err := store.takeSetup(ctx, code); !errors.Is(err, redis.Nil) {
+		t.Fatalf("expired code accepted: %v", err)
+	}
+}
+
+func TestDesktopProxyEnrollmentRechecksKeyAndRejectsReplay(t *testing.T) {
+	store := testDeviceStore(t)
+	ctx := t.Context()
+	key := &service.APIKey{ID: 42, UserID: 7, Status: service.StatusAPIKeyActive, User: &service.User{Status: service.StatusActive}, Group: &service.Group{Status: service.StatusActive, Platform: service.PlatformOpenAI}}
+	h := routes{store: store, keys: keyReaderFunc(func(_ context.Context, id int64) (*service.APIKey, error) {
+		if id != key.ID {
+			return nil, service.ErrAPIKeyNotFound
+		}
+		return key, nil
+	})}
+	router := gin.New()
+	router.POST("/enroll", h.enroll)
+	request := func(code string, want int) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPost, "/enroll", nil)
+		r.Header.Set("Authorization", "Bearer "+code)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("returned %d, want %d", w.Code, want)
+		}
+		if w.Header().Get("Cache-Control") != "no-store" {
+			t.Error("missing no-store on enrollment response")
+		}
+	}
+	code, err := store.issueSetup(ctx, key.UserID, key.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request("model-api-key", http.StatusUnauthorized)
+	request(code, http.StatusOK)
+	request(code, http.StatusUnauthorized)
+	code, err = store.issueSetup(ctx, key.UserID, key.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key.Status = service.StatusAPIKeyDisabled
+	request(code, http.StatusForbidden)
+	devices, err := store.list(ctx, key.UserID)
+	if err != nil || len(devices) != 1 {
+		t.Fatalf("expected exactly one device: %v, %v", devices, err)
+	}
+}

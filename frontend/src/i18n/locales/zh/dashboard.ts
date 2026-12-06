@@ -306,9 +306,9 @@ export default {
       desktopProxy: {
         title: 'Codex Windows 桌面',
         copyInstall: '复制安装指令',
-        installPrompt: '请在这台 Windows x64 电脑上下载星链 AI 的 Codex 桌面代理安装包 {url}，验证 SHA-256 为 {sha}，再解压运行 Install.cmd。我会在安装器本地窗口输入自己的站内 API Key。安装后请告诉我如何确认后台自启，以及从原来的官方图标打开 Codex。',
-        description: '用站内 API Key 绑定一次。此后登录 Windows 即可从原来的 Codex 图标打开。',
-        download: '下载 Windows x64 安装包',
+        installPrompt: '请在这台 Windows x64 电脑上安装星链 AI 的 Codex 桌面代理。请从 {url} 下载 ZIP，核对 SHA-256 为 {sha} 后解压，在解压目录用 PowerShell 运行 {command} 完成设备绑定，再运行同一程序的 status 核对自启、PAC 和转发器；完成后告诉我从官方原图标重开 Codex，保留现有模型配置。',
+        description: '复制一句话发给 Windows 上的 Codex，自动安装并绑定。安装码 10 分钟内有效。',
+        setupError: '生成安装指令失败。请确认当前 API Key 可用后重试。',
         blocked: '此账号的桌面代理已停用。',
         device: '设备 {id}',
         revoke: '撤销设备',

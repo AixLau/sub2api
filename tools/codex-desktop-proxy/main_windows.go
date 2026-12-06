@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -16,7 +18,6 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
-	"golang.org/x/term"
 )
 
 const (
@@ -68,15 +69,23 @@ func install(directory string, key registry.Key) (err error) {
 	if err := requirePerUserProxy(); err != nil {
 		return err
 	}
+	startup, _, err := key.GetStringValue(startupValue)
+	if err == nil && startup == startupCommand(directory) {
+		if err := status(directory, key); err != nil {
+			return fmt.Errorf("existing installation needs attention: %w", err)
+		}
+		fmt.Println("Desktop proxy is already installed and active.")
+		return nil
+	}
+	if !errors.Is(err, registry.ErrNotExist) {
+		return errors.New("The desktop proxy startup entry already exists or could not be read. Run Uninstall.cmd first.")
+	}
 	previous, err := readProxySettings()
 	if err != nil {
 		return err
 	}
 	if previous.Flags&(proxyManual|proxyPAC) != 0 {
-		return errors.New("Turn off the existing Windows manual proxy or setup script before installing the desktop proxy.")
-	}
-	if _, _, err := key.GetStringValue(startupValue); !errors.Is(err, registry.ErrNotExist) {
-		return errors.New("The desktop proxy startup entry already exists or could not be read. Run Uninstall.cmd first.")
+		return errors.New("An existing Windows manual proxy or setup script is active. Pause it before running setup.")
 	}
 	listener, err := net.Listen("tcp4", listenAddress)
 	if err != nil {
@@ -275,14 +284,11 @@ func stopDaemon() error {
 }
 
 func enrollmentCredential() (string, error) {
-	fmt.Print("AixLau API key: ")
-	key, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Println()
-	if err != nil {
-		return "", err
+	line, err := bufio.NewReader(io.LimitReader(os.Stdin, 96)).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("read desktop proxy setup code: %w", err)
 	}
-	defer clear(key)
-	return exchangeAPIKey(context.Background(), strings.TrimSpace(string(key)))
+	return redeemSetupCode(context.Background(), strings.TrimSpace(line))
 }
 
 func credentialDialer(credential string) (tunnelDialer, error) {

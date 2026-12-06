@@ -302,9 +302,9 @@ export default {
       desktopProxy: {
         title: 'Codex desktop for Windows',
         copyInstall: 'Copy setup prompt',
-        installPrompt: 'On this Windows x64 computer, download the AixLau Codex desktop proxy package from {url}. Verify that its SHA-256 is {sha}, then extract it and run Install.cmd. I will enter my AixLau API key in the local installer window. After setup, show me how to check background startup and open Codex from its original icon.',
-        description: 'Use an AixLau API key to activate once, then open Codex from its original icon after signing in to Windows.',
-        download: 'Download Windows x64 setup',
+        installPrompt: 'Please install the AixLau Codex desktop proxy on this Windows x64 computer. Download the ZIP from {url}, verify SHA-256 {sha}, extract it, in the extracted directory run {command} in PowerShell, then run its status command to verify startup, PAC and forwarding. Tell me when to reopen Codex from its original icon and keep the existing model configuration.',
+        description: 'Send one setup prompt to Codex on Windows to install and activate. The setup code expires in 10 minutes.',
+        setupError: 'Could not create a setup prompt. Check that the selected API key is active and try again.',
         blocked: 'Desktop proxy access is disabled for this account.',
         device: 'Device {id}',
         revoke: 'Revoke device',

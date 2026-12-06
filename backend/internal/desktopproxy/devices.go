@@ -17,6 +17,7 @@ import (
 const (
 	maxDevices = 3
 	deviceTTL  = 90 * 24 * time.Hour
+	setupTTL   = 10 * time.Minute
 )
 
 var errDeviceLimit = errors.New("desktop proxy device limit reached")
@@ -29,6 +30,73 @@ type device struct {
 }
 
 type deviceStore struct{ redis *redis.Client }
+
+type setupGrant struct {
+	UserID int64 `json:"user_id"`
+	KeyID  int64 `json:"key_id"`
+}
+
+const setupKeyPrefix = "desktop_proxy:setup:"
+
+var errSetupRate = errors.New("too many desktop proxy setup codes")
+
+var issueSetup = redis.NewScript(`
+if redis.call('EXISTS', KEYS[1]) == 1 then return -1 end
+local issued = tonumber(redis.call('GET', KEYS[2]) or '0')
+if issued >= 5 then return 0 end
+if redis.call('SET', KEYS[3], ARGV[1], 'EX', ARGV[2], 'NX') == false then return 2 end
+if redis.call('INCR', KEYS[2]) == 1 then redis.call('EXPIRE', KEYS[2], 60) end
+return 1
+`)
+
+func (s deviceStore) issueSetup(ctx context.Context, userID, keyID int64) (string, error) {
+	code, err := randomToken()
+	if err != nil {
+		return "", err
+	}
+	id, _ := tokenID(code)
+	data, err := json.Marshal(setupGrant{UserID: userID, KeyID: keyID})
+	if err != nil {
+		return "", err
+	}
+	limit := "desktop_proxy:setup_rate:" + strconv.FormatInt(userID, 10)
+	result, err := issueSetup.Run(ctx, s.redis, []string{blockedKey(userID), limit, setupKeyPrefix + id}, data, int(setupTTL.Seconds())).Int()
+	if err != nil {
+		return "", err
+	}
+	switch result {
+	case 1:
+		return code, nil
+	case -1:
+		return "", errBlocked
+	case 0:
+		return "", errSetupRate
+	default:
+		return "", errors.New("could not create a unique desktop proxy setup code")
+	}
+}
+
+func (s deviceStore) takeSetup(ctx context.Context, code string) (setupGrant, error) {
+	var grant setupGrant
+	id, ok := tokenID(code)
+	if !ok {
+		return grant, redis.Nil
+	}
+	data, err := s.redis.GetDel(ctx, setupKeyPrefix+id).Bytes()
+	if err != nil {
+		return grant, err
+	}
+	err = json.Unmarshal(data, &grant)
+	return grant, err
+}
+
+func randomToken() (string, error) {
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(secret), nil
+}
 
 func deviceKey(userID int64) string  { return "desktop_proxy:devices:" + strconv.FormatInt(userID, 10) }
 func blockedKey(userID int64) string { return "desktop_proxy:blocked:" + strconv.FormatInt(userID, 10) }
@@ -51,11 +119,10 @@ return 1
 var errBlocked = errors.New("desktop proxy is disabled for this user")
 
 func (s deviceStore) enroll(ctx context.Context, userID, keyID int64) (device, string, error) {
-	secret := make([]byte, 32)
-	if _, err := rand.Read(secret); err != nil {
+	token, err := randomToken()
+	if err != nil {
 		return device{}, "", err
 	}
-	token := base64.RawURLEncoding.EncodeToString(secret)
 	id, _ := tokenID(token)
 	now := time.Now()
 	d := device{ID: id, KeyID: keyID, CreatedAt: now.Unix(), ExpiresAt: now.Add(deviceTTL).Unix()}

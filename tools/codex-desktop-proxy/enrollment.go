@@ -22,23 +22,30 @@ var deviceClient = &http.Client{
 
 func validDeviceCredential(user, token string) bool {
 	id, err := strconv.ParseInt(user, 10, 64)
-	if err != nil || id <= 0 || user != strconv.FormatInt(id, 10) || len(token) != 43 {
+	if err != nil || id <= 0 || user != strconv.FormatInt(id, 10) {
+		return false
+	}
+	return validToken(token)
+}
+
+func validToken(token string) bool {
+	if len(token) != 43 {
 		return false
 	}
 	data, err := base64.RawURLEncoding.Strict().DecodeString(token)
 	return err == nil && len(data) == 32
 }
 
-func exchangeAPIKey(ctx context.Context, key string) (string, error) {
-	if key == "" || len(key) > 128 {
-		return "", errors.New("Enter a valid AixLau API key.")
+func redeemSetupCode(ctx context.Context, code string) (string, error) {
+	if !validToken(code) {
+		return "", errors.New("Copy a new setup instruction from the AixLau API Keys page.")
 	}
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, deviceAPI+"enroll", nil)
 	if err != nil {
 		return "", err
 	}
-	request.Header.Set("Authorization", "Bearer "+key)
+	request.Header.Set("Authorization", "Bearer "+code)
 	response, err := deviceClient.Do(request)
 	if err != nil {
 		return "", fmt.Errorf("connect to aixlau.me for device authorization: %w", err)
@@ -48,8 +55,10 @@ func exchangeAPIKey(ctx context.Context, key string) (string, error) {
 		switch response.StatusCode {
 		case http.StatusConflict:
 			return "", errors.New("Device limit reached. Revoke an old device in the AixLau API Keys page.")
-		case http.StatusUnauthorized, http.StatusForbidden:
-			return "", errors.New("This API key is not eligible for desktop proxy access.")
+		case http.StatusUnauthorized:
+			return "", errors.New("Setup code expired or already used. Copy a new instruction from AixLau.")
+		case http.StatusForbidden:
+			return "", errors.New("The API key linked to this setup code is not eligible for desktop proxy access.")
 		default:
 			return "", fmt.Errorf("device authorization returned HTTP %d", response.StatusCode)
 		}

@@ -1,6 +1,6 @@
 # Codex Windows 桌面代理
 
-从星链 AI 的「API Keys → 使用密钥 → Codex → Windows」下载安装包。解压后执行 `Install.cmd`，在本机窗口输入有效的站内 API Key。安装器会保存设备授权，注册当前用户的登录自启，并配置 Windows 的「使用设置脚本」。完全退出 Codex 后，从原来的官方图标打开。以后登录 Windows 即可照常使用原图标。
+在星链 AI 的「API Keys → 使用密钥 → Codex → Windows」点击「复制安装指令」，把这一句话发给 Windows 上的 Codex。指令带有安装包地址、SHA-256 和十分钟内单次有效的安装码。Codex 下载并核对安装包，通过标准输入把安装码交给 `AixLauCodexDesktopSetup.exe install`，再运行 `status`。安装器用安装码换取设备授权，注册登录自启并配置 Windows 的「使用设置脚本」。完全退出 Codex 后，从原来的官方图标打开。
 
 安装需要 Windows x64。已有内测版的用户先用内测包里的 `Uninstall.cmd` 卸载。已有手动代理或其他 PAC 的用户先确认如何处理代理冲突。安装器只修改当前用户的 PAC 配置，卸载时恢复安装前的设置。代理仅匹配已配置的官方域名，`aixlau.me` 直连。遵循 Windows 系统代理的其他应用访问这些域名时也使用同一套分流。
 
@@ -14,9 +14,9 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags=-H=windowsgu
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o aixlau-codex-desktop-relay .
 ```
 
-Windows 安装包包含两个 `.exe`、三个 `.cmd` 和本文档。对正式分发的可执行文件签名，然后生成 ZIP 和 SHA-256。后台程序日志为 `%LOCALAPPDATA%\AixLau\CodexDesktopProxy\proxy.log`。
+Windows 安装包包含两个 `.exe`、两个 `.cmd` 和本文档。对正式分发的可执行文件签名，然后生成 ZIP 和 SHA-256。后台程序日志为 `%LOCALAPPDATA%\AixLau\CodexDesktopProxy\proxy.log`。
 
-1. 使用授权测试 Key 安装后重启 Windows。登录后用原图标打开 Codex，确认后台自启和 PAC 已生效。
+1. 从选中的测试 Key 复制一句安装指令到 Windows Codex，完成安装后重启 Windows。登录后用原图标打开 Codex，确认后台自启和 PAC 已生效。
 2. 对照客户端与中继日志，确认官方初始化请求的 HTTP 状态，查看顶部导航、侧栏和设置页是否显示简体中文。`CONNECT 200` 表示隧道建立。
 3. 发一条流式消息，按时间和请求 ID 核对模型经原站点直连成功。
 4. 撤销设备并确认新隧道返回 `407`，再验证卸载能恢复原代理配置。

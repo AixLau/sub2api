@@ -37,7 +37,8 @@ func Register(v1 *gin.RouterGroup, keys *service.APIKeyService, client *redis.Cl
 		return
 	}
 	h := routes{store: deviceStore{redis: client}, keys: keys, edgeSecret: secret, download: download, digest: digest}
-	v1.POST("/desktop-proxy/enroll", gin.HandlerFunc(apiKey), h.enroll)
+	v1.POST("/desktop-proxy/setup-code", gin.HandlerFunc(apiKey), h.issueSetup)
+	v1.POST("/desktop-proxy/enroll", limit.PublicIP(), h.enroll)
 	v1.POST("/desktop-proxy/authorize", h.authorize)
 	v1.DELETE("/desktop-proxy/enrollment", h.revokeEnrollment)
 	panel := v1.Group("/desktop-proxy", gin.HandlerFunc(user), middleware.BackendModeUserGuard(settings), limit.Global())
@@ -56,13 +57,53 @@ func eligible(k *service.APIKey) bool {
 		len(k.IPWhitelist) == 0 && len(k.IPBlacklist) == 0
 }
 
-func (h routes) enroll(c *gin.Context) {
+func (h routes) issueSetup(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	k, _ := middleware.GetAPIKeyFromContext(c)
 	if !eligible(k) {
 		response.Forbidden(c, "An active OpenAI-compatible API key without IP restrictions is required")
 		return
 	}
-	d, credential, err := h.store.enroll(c.Request.Context(), k.UserID, k.ID)
+	code, err := h.store.issueSetup(c.Request.Context(), k.UserID, k.ID)
+	switch {
+	case errors.Is(err, errBlocked):
+		response.Forbidden(c, "Desktop proxy is disabled for this user")
+	case errors.Is(err, errSetupRate):
+		response.Error(c, http.StatusTooManyRequests, "Too many desktop proxy setup codes")
+	case err != nil:
+		unavailable(c, err)
+	default:
+		response.Success(c, gin.H{"setup_code": code, "expires_in": int(setupTTL.Seconds())})
+	}
+}
+
+func (h routes) enroll(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	method, code, _ := strings.Cut(c.GetHeader("Authorization"), " ")
+	if !strings.EqualFold(method, "Bearer") {
+		response.Unauthorized(c, "Invalid, expired or used setup code")
+		return
+	}
+	ctx := c.Request.Context()
+	grant, err := h.store.takeSetup(ctx, code)
+	if errors.Is(err, redis.Nil) {
+		response.Unauthorized(c, "Invalid, expired or used setup code")
+		return
+	}
+	if err != nil {
+		unavailable(c, err)
+		return
+	}
+	k, err := h.keys.GetByID(ctx, grant.KeyID)
+	if errors.Is(err, service.ErrAPIKeyNotFound) || (err == nil && (!eligible(k) || k.UserID != grant.UserID)) {
+		response.Forbidden(c, "The API key linked to this setup code is no longer eligible")
+		return
+	}
+	if err != nil {
+		unavailable(c, err)
+		return
+	}
+	d, credential, err := h.store.enroll(ctx, grant.UserID, grant.KeyID)
 	switch {
 	case errors.Is(err, errBlocked):
 		response.Forbidden(c, "Desktop proxy is disabled for this user")
@@ -71,8 +112,7 @@ func (h routes) enroll(c *gin.Context) {
 	case err != nil:
 		unavailable(c, err)
 	default:
-		c.Header("Cache-Control", "no-store")
-		response.Success(c, gin.H{"username": strconv.FormatInt(k.UserID, 10), "credential": credential, "expires_at": d.ExpiresAt})
+		response.Success(c, gin.H{"username": strconv.FormatInt(grant.UserID, 10), "credential": credential, "expires_at": d.ExpiresAt})
 	}
 }
 
