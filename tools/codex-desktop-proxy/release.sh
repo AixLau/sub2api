@@ -2,21 +2,27 @@
 set -euo pipefail
 
 tool_dir="$(cd "$(dirname "$0")" && pwd)"
-repo_root="$(cd "$tool_dir/../.." && pwd)"
-output_dir="$tool_dir/dist"
-keychain_path="$RUNNER_TEMP/codex-desktop-proxy.keychain-db"
-certificate_path="$RUNNER_TEMP/codex-desktop-proxy.p12"
-notary_key_path="$RUNNER_TEMP/AuthKey_${APPLE_NOTARY_KEY_ID}.p8"
+if [[ -z "${RUNNER_TEMP:-}" ]]; then
+  echo "RUNNER_TEMP is required" >&2
+  exit 1
+fi
+output_dir="$RUNNER_TEMP/codex-desktop-proxy-dist"
+work_dir="$(mktemp -d "$RUNNER_TEMP/codex-desktop-proxy-work.XXXXXX")"
+keychain_path="$work_dir/signing.keychain-db"
+certificate_path="$work_dir/signing.p12"
+notary_key_path="$work_dir/notary-key.p8"
 keychain_password="$(openssl rand -hex 32)"
-app_path="$RUNNER_TEMP/AixLauCodexDesktopSetup.app"
-pre_notary_zip="$RUNNER_TEMP/AixLauCodexDesktopSetup-pre-notary.zip"
-windows_stage="$RUNNER_TEMP/codex-desktop-proxy-windows"
-relay_stage="$RUNNER_TEMP/codex-desktop-proxy-relay"
+app_path="$work_dir/AixLauCodexDesktopSetup.app"
+pre_notary_zip="$work_dir/AixLauCodexDesktopSetup-pre-notary.zip"
+windows_stage="$work_dir/windows"
+relay_stage="$work_dir/relay"
+keychain_created=false
 
 cleanup() {
-  security delete-keychain "$keychain_path" >/dev/null 2>&1 || true
-  rm -f "$certificate_path" "$notary_key_path" "$pre_notary_zip"
-  rm -rf "$app_path" "$windows_stage" "$relay_stage"
+  if [[ "$keychain_created" == true ]]; then
+    security delete-keychain "$keychain_path" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$work_dir"
 }
 trap cleanup EXIT
 
@@ -36,6 +42,7 @@ for name in \
 done
 
 security create-keychain -p "$keychain_password" "$keychain_path"
+keychain_created=true
 security set-keychain-settings -lut 21600 "$keychain_path"
 security unlock-keychain -p "$keychain_password" "$keychain_path"
 printf '%s' "$APPLE_DEVELOPER_ID_P12_BASE64" | base64 --decode > "$certificate_path"
@@ -56,8 +63,11 @@ security find-identity -v -p codesigning "$keychain_path" |
     exit 1
   }
 
-mkdir -p "$output_dir"
-rm -f "$output_dir"/*
+if [[ -e "$output_dir" ]]; then
+  echo "Release output directory already exists: $output_dir" >&2
+  exit 1
+fi
+mkdir -m 0700 "$output_dir"
 cd "$tool_dir"
 
 export MACOSX_DEPLOYMENT_TARGET=14.0
@@ -107,7 +117,7 @@ codesign --verify --strict --deep --verbose=2 "$app_path"
 codesign -dv --verbose=2 "$app_path" 2>&1 | grep -Fq "Authority=$APPLE_DEVELOPER_ID_APPLICATION"
 
 ditto -c -k --sequesterRsrc --keepParent "$app_path" "$pre_notary_zip"
-notary_result="$RUNNER_TEMP/codex-desktop-proxy-notary.json"
+notary_result="$work_dir/notary-result.json"
 xcrun notarytool submit "$pre_notary_zip" \
   --key "$notary_key_path" \
   --key-id "$APPLE_NOTARY_KEY_ID" \
@@ -121,8 +131,8 @@ if [[ "$notary_status" != Accepted ]]; then
     --key "$notary_key_path" \
     --key-id "$APPLE_NOTARY_KEY_ID" \
     --issuer "$APPLE_NOTARY_ISSUER_ID" \
-    "$RUNNER_TEMP/codex-desktop-proxy-notary-log.json"
-  cat "$RUNNER_TEMP/codex-desktop-proxy-notary-log.json" >&2
+    "$work_dir/notary-log.json"
+  cat "$work_dir/notary-log.json" >&2
   exit 1
 fi
 

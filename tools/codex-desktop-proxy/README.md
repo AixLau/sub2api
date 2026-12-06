@@ -33,7 +33,7 @@ Windows 安装包包含两个 `.exe`、两个 `.cmd` 和本文档。Mac 安装�
 
 - `APPLE_DEVELOPER_ID_P12_BASE64` 和 `APPLE_DEVELOPER_ID_P12_PASSWORD`
 - `APPLE_DEVELOPER_ID_APPLICATION`，完整的 Developer ID Application 身份名称
-- `APPLE_NOTARY_KEY_BASE64`，App Store Connect API `.p8` 私钥
+- `APPLE_NOTARY_KEY_BASE64`，App Store Connect Team API `.p8` 私钥。个人 API Key 不支持 notaryTool
 - `APPLE_NOTARY_KEY_ID` 和 `APPLE_NOTARY_ISSUER_ID`
 
 准备好签名凭据后，从 `main` 手动运行该工作流，输入新的 `codex-desktop-YYYYMMDD.N` 版本标签。流水线通过签名、公证、贴票和完整性检查后才会公开发行版。

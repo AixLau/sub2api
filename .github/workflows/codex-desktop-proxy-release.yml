@@ -21,18 +21,12 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     env:
-      APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
-      APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
-      APPLE_DEVELOPER_ID_APPLICATION: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION }}
-      APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
-      APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-      APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
       RELEASE_TAG: ${{ inputs.release_tag }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
+          persist-credentials: false
 
       - uses: actions/setup-go@v6
         with:
@@ -48,19 +42,6 @@ jobs:
             echo "release_tag must look like codex-desktop-YYYYMMDD.N"
             exit 1
           }
-          for name in \
-            APPLE_DEVELOPER_ID_P12_BASE64 \
-            APPLE_DEVELOPER_ID_P12_PASSWORD \
-            APPLE_DEVELOPER_ID_APPLICATION \
-            APPLE_NOTARY_KEY_BASE64 \
-            APPLE_NOTARY_KEY_ID \
-            APPLE_NOTARY_ISSUER_ID; do
-            if [[ -z "${!name:-}" ]]; then
-              echo "Missing GitHub Actions secret: $name"
-              exit 1
-            fi
-          done
-
       - name: Test desktop proxy
         working-directory: tools/codex-desktop-proxy
         run: |
@@ -68,6 +49,13 @@ jobs:
           go vet ./...
 
       - name: Sign, notarize, and package release
+        env:
+          APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_DEVELOPER_ID_APPLICATION: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         shell: bash
         run: tools/codex-desktop-proxy/release.sh
 
@@ -88,7 +76,7 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Codex desktop proxy $RELEASE_TAG" \
             --notes-file "$notes" \
-            tools/codex-desktop-proxy/dist/AixLau-Codex-Desktop-macOS-universal.zip \
-            tools/codex-desktop-proxy/dist/AixLau-Codex-Desktop-Windows-x64.zip \
-            tools/codex-desktop-proxy/dist/AixLau-Codex-Desktop-Relay-Linux-x64.zip \
-            tools/codex-desktop-proxy/dist/SHA256SUMS.txt
+            "$RUNNER_TEMP/codex-desktop-proxy-dist/AixLau-Codex-Desktop-macOS-universal.zip" \
+            "$RUNNER_TEMP/codex-desktop-proxy-dist/AixLau-Codex-Desktop-Windows-x64.zip" \
+            "$RUNNER_TEMP/codex-desktop-proxy-dist/AixLau-Codex-Desktop-Relay-Linux-x64.zip" \
+            "$RUNNER_TEMP/codex-desktop-proxy-dist/SHA256SUMS.txt"
