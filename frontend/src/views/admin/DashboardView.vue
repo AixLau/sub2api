@@ -180,11 +180,16 @@
                     </p>
                     <span class="text-xs text-gray-500 dark:text-gray-400">TPM</span>
                   </div>
-                  <div class="flex items-baseline gap-1" data-testid="current-concurrency">
+                  <div
+                    class="flex items-baseline gap-1"
+                    data-testid="current-concurrency"
+                    :title="t('admin.dashboard.currentConcurrency')"
+                  >
                     <span class="text-sm font-semibold tabular-nums text-violet-600 dark:text-violet-400">
                       {{ currentConcurrencyText }}
                     </span>
-                    <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.dashboard.currentConcurrency') }}</span>
+                    <span class="text-xs text-gray-500 dark:text-gray-400" aria-hidden="true">C</span>
+                    <span class="sr-only">{{ t('admin.dashboard.currentConcurrency') }}</span>
                   </div>
                 </div>
               </div>

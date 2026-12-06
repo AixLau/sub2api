@@ -243,7 +243,9 @@ describe('admin DashboardView', () => {
 
     await flushPromises()
     const concurrency = wrapper.get('[data-testid="current-concurrency"]')
-    expect(concurrency.text()).toContain('admin.dashboard.currentConcurrency')
+    expect(concurrency.get('[aria-hidden="true"]').text()).toBe('C')
+    expect(concurrency.attributes('title')).toBe('admin.dashboard.currentConcurrency')
+    expect(concurrency.get('.sr-only').text()).toBe('admin.dashboard.currentConcurrency')
     expect(concurrency.get('span').text()).toBe('7')
     expect(getSnapshotV2).toHaveBeenCalledTimes(1)
     expect(getSnapshotV2.mock.calls[0][0]).toEqual(expect.objectContaining({
