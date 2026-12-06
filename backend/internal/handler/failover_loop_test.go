@@ -220,6 +220,22 @@ func TestEffectiveSameAccountRetryLimitResponseProtectionOverridesAccountMode(t 
 	require.Equal(t, 5, effectiveSameAccountRetryLimit(err, account))
 }
 
+func TestWrappedConcurrencyOverloadUsesOneRetryRegardlessOfPoolMode(t *testing.T) {
+	account := &service.Account{Type: service.AccountTypeAPIKey, Credentials: map[string]any{"pool_mode": true, "pool_mode_retry_count": float64(0)}}
+	err := &service.UpstreamFailoverError{
+		Reason:                 service.OpenAIWrappedConcurrencyOverloadReason,
+		RetryableOnSameAccount: true,
+		RequestScopedTransient: true,
+		SameAccountRetryDelay:  5 * time.Second,
+		SameAccountRetryMax:    1,
+	}
+	limit := effectiveSameAccountRetryLimit(err, account)
+	require.Equal(t, 1, limit)
+	require.True(t, sameAccountRetryAllowed(err, 0, limit))
+	require.Equal(t, 5*time.Second, sameAccountRetryDelayFor(err, 1))
+	require.False(t, sameAccountRetryAllowed(err, 1, limit))
+}
+
 func TestEffectiveSameAccountRetryLimitProcessingFailureOverridesAccountMode(t *testing.T) {
 	for _, credentials := range []map[string]any{
 		nil,

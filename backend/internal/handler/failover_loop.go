@@ -134,6 +134,8 @@ func effectiveSameAccountRetryLimit(failoverErr *service.UpstreamFailoverError, 
 			return service.OpenAITransientFailureRetryLimit
 		case service.OpenAIStreamReadFailureReason:
 			return service.OpenAIStreamReadFailureRetryLimit
+		case service.OpenAIWrappedConcurrencyOverloadReason:
+			return failoverErr.SameAccountRetryMax
 		}
 	}
 	if account == nil {

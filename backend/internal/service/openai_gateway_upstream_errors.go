@@ -659,7 +659,9 @@ func setOpenAITransientFailureRetry(failure *UpstreamFailoverError, reason Gatew
 }
 
 const (
-	openAIWrappedConcurrencyOverloadReason = GatewayFailureReason("openai_upstream_concurrency_overload")
+	// OpenAIWrappedConcurrencyOverloadReason identifies the concurrency rejection
+	// wrapped in a 401 by the provider's auth dependency.
+	OpenAIWrappedConcurrencyOverloadReason = GatewayFailureReason("openai_upstream_concurrency_overload")
 
 	// OpenAIResponseProtectionUnavailableReason identifies the provider-side
 	// response protection dependency outage. It is deliberately exact: generic
@@ -721,14 +723,15 @@ func (s *OpenAIGatewayService) newOpenAIAccountFailoverErrorWithClassificationHe
 	retryableOnSameAccount bool,
 ) *UpstreamFailoverError {
 	if account != nil && account.Platform == PlatformOpenAI && isOpenAIWrappedConcurrencyOverload(statusCode, responseBody) {
-		// The upstream does not disclose the scope of this concurrency limit.
-		// Switch accounts without replaying the request on the rejected account.
 		return &UpstreamFailoverError{
 			StatusCode:             statusCode,
 			ResponseBody:           responseBody,
 			ResponseHeaders:        responseHeaders.Clone(),
+			RetryableOnSameAccount: true,
+			SameAccountRetryDelay:  5 * time.Second,
+			SameAccountRetryMax:    1,
 			RequestScopedTransient: true,
-			Reason:                 openAIWrappedConcurrencyOverloadReason,
+			Reason:                 OpenAIWrappedConcurrencyOverloadReason,
 			NextAccountAction:      NextAccountRetry,
 			ClientStatusCode:       http.StatusServiceUnavailable,
 			ClientMessage:          openAIConcurrentRequestsOverloadMessage,
@@ -837,7 +840,7 @@ func (e *UpstreamFailoverError) IsOpenAIRequestBodyTooLarge() bool {
 // recognized provider overload rather than supplied by an unrelated failure.
 func (e *UpstreamFailoverError) IsOpenAICapacityShed() bool {
 	return e != nil && e.RequestScopedTransient &&
-		(e.Reason == openAIWrappedConcurrencyOverloadReason || isOpenAIRequestScopedCapacityShed("", e.ResponseBody))
+		(e.Reason == OpenAIWrappedConcurrencyOverloadReason || isOpenAIRequestScopedCapacityShed("", e.ResponseBody))
 }
 
 func marshalOpenAIUpstreamJSON(v any) ([]byte, error) {

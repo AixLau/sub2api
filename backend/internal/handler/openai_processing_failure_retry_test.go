@@ -9,7 +9,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/moderationcoverage"
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
 
@@ -31,32 +34,59 @@ func processingRetrySuccess() *http.Response {
 
 const overloadFailureEvent = "event: response.failed\ndata: " + `{"type":"response.failed","response":{"id":"resp_overloaded","status":"failed","output":[],"error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}}` + "\n\n"
 
-func TestOpenAIWrappedConcurrencyOverloadSwitchesAccountOrReturns503(t *testing.T) {
+func TestOpenAIWrappedConcurrencyOverloadRetriesSameAccountAfterFiveSeconds(t *testing.T) {
+	overloadResponse := func() *http.Response {
+		return &http.Response{
+			StatusCode: http.StatusUnauthorized,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"error":{"type":"authentication_error","message":"authentication failed (status=503): {\"error\":\"Too many concurrent requests\"}"}}`)),
+		}
+	}
 	for _, tt := range []struct {
 		name        string
 		maxSwitches int
+		retryFails  bool
+		chat        bool
 		accounts    []int64
 		status      int
 		message     string
 	}{
-		{"switches accounts", 1, []int64{1, 2}, http.StatusOK, "recovered"},
-		{"no switches left", 0, []int64{1}, http.StatusServiceUnavailable, "Too many concurrent requests"},
+		{"chat completions recovers on same account", 0, false, true, []int64{1, 1}, http.StatusOK, "recovered"},
+		{"responses switches after retry", 1, true, false, []int64{1, 1, 2}, http.StatusOK, "recovered"},
+		{"responses has no switches left", 0, true, false, []int64{1, 1}, http.StatusServiceUnavailable, "Too many concurrent requests"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			upstream := newAstraProCapturedUpstream(&http.Response{
-				StatusCode: http.StatusUnauthorized,
-				Header:     http.Header{"Content-Type": {"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(`{"error":{"type":"authentication_error","message":"authentication failed (status=503): {\"error\":\"Too many concurrent requests\"}"}}`)),
-			}, processingRetrySuccess())
+			responses := []*http.Response{overloadResponse()}
+			if tt.retryFails {
+				responses = append(responses, overloadResponse())
+			}
+			upstream := newAstraProCapturedUpstream(append(responses, processingRetrySuccess())...)
 			h := newOpenAIResponsesFailoverTestHandler(t, upstream)
 			h.maxAccountSwitches = tt.maxSwitches
-			c, rec := newAstraProFailoverContext(t, `{"model":"gpt-6-astra","stream":false,"input":"hello"}`)
-			markForwardableModerationReceipt(c, "openai_responses")
+			body := `{"model":"gpt-6-astra","stream":false,"input":"hello"}`
+			if tt.chat {
+				body = `{"model":"gpt-6-astra","stream":false,"messages":[{"role":"user","content":"hello"}]}`
+			}
+			c, rec := newAstraProFailoverContext(t, body)
+			handle := h.Responses
+			if tt.chat {
+				c.Request.URL.Path = "/v1/chat/completions"
+				moderationcoverage.SetRouteMeta(c, moderationcoverage.AnnotatePipelineCoverage(moderationcoverage.Entry{
+					Method: http.MethodPost, Path: c.Request.URL.Path, Handler: "OpenAIGatewayHandler.ChatCompletions",
+					Protocol: service.ContentModerationProtocolOpenAIChat, Upstream: true,
+					ModerationRequired: true, Status: moderationcoverage.StatusCovered,
+				}))
+				markForwardableModerationReceipt(c, service.ContentModerationProtocolOpenAIChat)
+				handle = h.ChatCompletions
+			}
 
-			h.Responses(c)
+			startedAt := time.Now()
+			handle(c)
 
-			_, accounts, _ := upstream.snapshot()
+			_, accounts, bodies := upstream.snapshot()
 			require.Equal(t, tt.accounts, accounts)
+			require.Equal(t, bodies[0], bodies[1])
+			require.GreaterOrEqual(t, time.Since(startedAt), 5*time.Second)
 			require.Equal(t, tt.status, rec.Code)
 			require.Contains(t, rec.Body.String(), tt.message)
 			require.NotContains(t, rec.Body.String(), "authentication failed")
