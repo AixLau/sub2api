@@ -32,6 +32,22 @@ func stubMemoryLimit(t *testing.T, limit uint64) {
 	t.Cleanup(func() { detectMemoryLimitBytes = original })
 }
 
+func TestLoadDesktopProxyMacInstaller(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	t.Setenv("DESKTOP_PROXY_EDGE_SECRET", strings.Repeat("x", 32))
+	t.Setenv("DESKTOP_PROXY_MAC_DOWNLOAD_URL", "https://example.org/codex-mac.zip")
+	t.Setenv("DESKTOP_PROXY_MAC_DOWNLOAD_SHA256", strings.Repeat("a", 64))
+
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, "https://example.org/codex-mac.zip", cfg.DesktopProxy.MacDownloadURL)
+	require.Equal(t, strings.Repeat("a", 64), cfg.DesktopProxy.MacDownloadSHA256)
+
+	t.Setenv("DESKTOP_PROXY_MAC_DOWNLOAD_SHA256", "invalid")
+	_, err = Load()
+	require.ErrorContains(t, err, "desktop_proxy.mac_download_sha256")
+}
+
 func TestAutoRequestBodyMemoryBudget(t *testing.T) {
 	require.Equal(t, int64(1<<30), autoRequestBodyMemoryBudget(0))
 	require.Equal(t, int64(1<<30), autoRequestBodyMemoryBudget(2<<30))

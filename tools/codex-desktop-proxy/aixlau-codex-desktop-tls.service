@@ -1,0 +1,18 @@
+[Unit]
+Description=AixLau Codex desktop proxy TLS listener
+Requires=aixlau-codex-desktop-relay.service
+After=aixlau-codex-desktop-relay.service
+
+[Service]
+ExecStart=/usr/bin/stunnel /etc/aixlau-codex-desktop/stunnel.conf
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+TasksMax=512
+LimitNOFILE=1024
+
+[Install]
+WantedBy=multi-user.target
