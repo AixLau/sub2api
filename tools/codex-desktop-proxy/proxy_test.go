@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +20,9 @@ func TestDesktopProxyRejectsAllOtherTraffic(t *testing.T) {
 		{"GET", "https://ab.chatgpt.com/v1/initialize"},
 		{"CONNECT", "ab.chatgpt.com:8443"},
 		{"CONNECT", "ab.chatgpt.com.example.org:443"},
+		{"CONNECT", "api.github.com:443"},
+		{"CONNECT", "github.com.example.org:443"},
+		{"CONNECT", "github.com:8443"},
 		{"CONNECT", "aixlau.me:443"},
 		{"CONNECT", "127.0.0.1:443"},
 		{"CONNECT", "[::1]:443"},
@@ -39,9 +44,29 @@ func TestDesktopProxyRejectsAllOtherTraffic(t *testing.T) {
 	}
 }
 
+func TestSquidAndDesktopShareAllowedHosts(t *testing.T) {
+	config, err := os.ReadFile("squid.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var squidHosts []string
+	for line := range strings.SplitSeq(string(config), "\n") {
+		if domains, ok := strings.CutPrefix(line, "acl codex_desktop_domains dstdomain -n "); ok {
+			squidHosts = append(squidHosts, strings.Fields(domains)...)
+		}
+	}
+	want := slices.Clone(desktopHosts)
+	slices.Sort(want)
+	slices.Sort(squidHosts)
+	if !slices.Equal(squidHosts, want) {
+		t.Fatalf("Squid targets %v differ from desktop targets %v", squidHosts, want)
+	}
+}
+
 func TestTunnelDialsTLSProxyWithSeparateAuthentication(t *testing.T) {
+	const target = "github.com:443"
 	proxy := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodConnect || r.RequestURI != "ab.chatgpt.com:443" || r.Header.Get("Proxy-Authorization") != "Basic dXNlcjpwYXNz" {
+		if r.Method != http.MethodConnect || r.RequestURI != target || r.Header.Get("Proxy-Authorization") != "Basic dXNlcjpwYXNz" {
 			w.WriteHeader(http.StatusProxyAuthRequired)
 			return
 		}
@@ -72,7 +97,7 @@ func TestTunnelDialsTLSProxyWithSeparateAuthentication(t *testing.T) {
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
-	if _, err := io.WriteString(conn, "CONNECT ab.chatgpt.com:443 HTTP/1.1\r\nHost: ab.chatgpt.com:443\r\n\r\nhello"); err != nil {
+	if _, err := fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\nhello", target, target); err != nil {
 		t.Fatal(err)
 	}
 	reader := bufio.NewReader(conn)
@@ -88,7 +113,7 @@ func TestTunnelDialsTLSProxyWithSeparateAuthentication(t *testing.T) {
 		t.Fatalf("got %q, %v", received, err)
 	}
 	dialer.auth = ""
-	if _, _, err := dialer.open(t.Context(), "ab.chatgpt.com:443"); err == nil || !strings.Contains(err.Error(), "407") {
+	if _, _, err := dialer.open(t.Context(), target); err == nil || !strings.Contains(err.Error(), "407") {
 		t.Fatalf("expected denial, got %v", err)
 	}
 }

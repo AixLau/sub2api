@@ -36,6 +36,9 @@ func TestEdgeAuthorizationDoesNotForwardUntrustedRequests(t *testing.T) {
 		{"CONNECT", "ab.chatgpt.com:8443", "7:" + token, http.StatusForbidden},
 		{"CONNECT", "ab.chatgpt.com:443", "", http.StatusProxyAuthRequired},
 		{"CONNECT", "ab.chatgpt.com:443", "07:" + token, http.StatusProxyAuthRequired},
+		{"CONNECT", "github.com:443", "", http.StatusProxyAuthRequired},
+		{"CONNECT", "github.com:22", "7:" + token, http.StatusForbidden},
+		{"CONNECT", "api.github.com:443", "7:" + token, http.StatusForbidden},
 	} {
 		r := httptest.NewRequest(tc.method, tc.target, nil)
 		if tc.credentials != "" {

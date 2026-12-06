@@ -32,6 +32,7 @@ var desktopHosts = []string{
 	"chat.openai.com",
 	"chatgpt.com",
 	"desktop.chat.openai.com",
+	"github.com",
 	"persistent.oaistatic.com",
 }
 

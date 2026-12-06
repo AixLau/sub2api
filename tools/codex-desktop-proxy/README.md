@@ -6,7 +6,7 @@
 - macOS 安装包面向 macOS 14 及以上的 Apple 芯片和 Intel 设备。使用 LaunchAgent 登录自启，设备凭据保存在登录钥匙串。安装器配置当前主要网络服务，macOS 可能弹出系统授权对话框。更换到另一项网络服务后，可通过 `status` 查看 PAC 是否在当前服务生效。
 - Mac 卸载使用 `"$HOME/Library/Application Support/AixLau/CodexDesktopProxy/AixLauCodexDesktopSetup" uninstall`，恢复由安装器修改的 PAC。已有活动代理的设备先处理现有代理设置，再运行安装。
 
-代理仅匹配白名单官方域名，`aixlau.me` 直连。其他遵循系统代理的应用访问这些官方域名时也使用同一套分流。设备可在站内撤销，闲置超过 90 天后需要重新授权。
+系统 PAC 将指定的 Codex 服务域名和 `github.com` 送到本地转发器，222 仅接受这些主机的 `443` 隧道。`api.github.com` 等 GitHub 子域名和模型网关 `aixlau.me` 走直连。其他遵循系统 PAC 的应用也使用同一套分流。设备可在站内撤销，闲置超过 90 天后需要重新授权。
 
 ## 构建与验收
 
