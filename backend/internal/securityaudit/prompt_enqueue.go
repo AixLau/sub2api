@@ -3,7 +3,6 @@ package securityaudit
 import (
 	"context"
 	"errors"
-	"strings"
 )
 
 type Enqueuer struct {
@@ -30,28 +29,14 @@ func (e *Enqueuer) Enqueue(ctx context.Context, req Request) error {
 	if ok && !cfg.IncludesAccount(req) {
 		return nil
 	}
-	if shouldCaptureNonClient(req.UserAgent) {
-		snapshot, err := ExtractPromptSnapshot(req)
-		if errors.Is(err, ErrNoPromptText) {
-			return nil
-		}
-		if err != nil {
-			e.recordDropped()
-			return err
-		}
-		if _, err := e.repo.RecordCapture(ctx, snapshot, 0, 100); err != nil {
-			e.recordDropped()
-			return err
-		}
-		return nil
-	}
 	baseFields := requestLogFields(req)
-	if !ok || (cfg.EffectiveMode() != ModeAsync && !cfg.CapturesUser(req)) {
+	captureUser := ok && cfg.CapturesUser(req)
+	if !ok || (cfg.EffectiveMode() != ModeAsync && !captureUser) {
 		LogInfo(EventEnqueueSkipped, mergeLogFields(baseFields, map[string]any{"status": "skipped", "error_code": "mode_not_async"}))
 		return nil
 	}
 	baseFields["config_version"] = cfg.ConfigVersion
-	if cfg.CapturesUser(req) {
+	if captureUser {
 		snapshot, err := ExtractPromptSnapshot(req)
 		if errors.Is(err, ErrNoPromptText) {
 			return nil
@@ -139,35 +124,6 @@ func (e *Enqueuer) Enqueue(ctx context.Context, req Request) error {
 		e.metrics.IncEnqueued()
 	}
 	return nil
-}
-
-func shouldCaptureNonClient(userAgent string) bool {
-	ua := strings.ToLower(strings.TrimSpace(userAgent))
-	if ua == "" {
-		return false
-	}
-	// Agent products use a wide range of UA spellings (hyphen, underscore,
-	// product name, or an SDK name). Keep this list deliberately explicit so a
-	// generic HTTP client is still captured while known coding agents are not.
-	for _, marker := range []string{
-		"codex", "workbuddy", "zcode", "小龙虾", "lobster",
-		"claude-code", "claude_code", "claudecode", "cursor", "windsurf",
-		"cline", "roo-cline", "roo_code", "roo-code", "aider", "continue",
-		"opencode", "gemini-cli", "gemini_cli", "amazon-q", "amazon_q",
-		"q-developer", "q_developer", "kiro", "goose", "openhands",
-		"openhands-agent", "swe-agent", "swe_agent", "devin", "replit-agent",
-		"replit_agent", "bolt.new", "lovable", "v0.dev", "copilot",
-	} {
-		if strings.Contains(ua, marker) {
-			return false
-		}
-	}
-	for _, marker := range []string{"node", "axios", "python", "go-http-client", "curl", "java", "ruby", "php", "httpclient"} {
-		if strings.Contains(ua, marker) {
-			return true
-		}
-	}
-	return false
 }
 
 func (e *Enqueuer) recordDropped() {

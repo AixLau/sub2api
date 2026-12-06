@@ -129,16 +129,17 @@ func (s *PromptService) Enqueue(_ context.Context, req Request) error {
 	// Read the configuration once on the request path; the Enqueuer rechecks it
 	// before persistence.
 	cfg, ok := s.config.Active()
-	if s.EffectiveMode() != ModeAsync && (!ok || !cfg.CapturesUser(req)) {
+	captureUser := ok && cfg.CapturesUser(req)
+	if s.EffectiveMode() != ModeAsync && !captureUser {
 		return nil
 	}
 	// Skip before copying the potentially large body only where the Enqueuer
-	// would skip too. Selected-user captures (also outside async mode) and
-	// non-client captures are not limited by group or endpoint scope.
+	// would skip too. Selected-user captures are not limited by group or
+	// endpoint scope.
 	if ok && !cfg.IncludesAccount(req) {
 		return nil
 	}
-	if ok && !cfg.CapturesUser(req) && !shouldCaptureNonClient(req.UserAgent) {
+	if ok && !captureUser {
 		if cfg.EffectiveMode() != ModeAsync {
 			return nil
 		}
