@@ -1,0 +1,20 @@
+[Unit]
+Description=AixLau Codex desktop TLS relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/aixlau-codex-desktop/relay.env
+ExecStart=/usr/local/bin/aixlau-codex-desktop-relay
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+TasksMax=256
+LimitNOFILE=1024
+
+[Install]
+WantedBy=multi-user.target

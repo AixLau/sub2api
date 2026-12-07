@@ -303,6 +303,18 @@ export default {
         configTomlHint: '保存 config.toml 后重启 Codex，客户端会加载远程目录。使用本地文件模式时，还需下载目录并保存到配置中的路径。',
         note: '启动 Codex 前先导出 SUB2API_API_KEY。下载的目录只包含模型元数据，不包含 API Key。'
       },
+      desktopProxy: {
+        title: 'Codex Windows 桌面',
+        copyInstall: '复制安装指令',
+        installPrompt: '请在这台 Windows x64 电脑上安装星链 AI 的 Codex 桌面代理。请从 {url} 下载 ZIP，核对 SHA-256 为 {sha} 后解压，在解压目录用 PowerShell 运行 {command} 完成设备绑定，再运行同一程序的 status 核对自启、PAC 和转发器；完成后告诉我从官方原图标重开 Codex，保留现有模型配置。',
+        description: '复制一句话发给 Windows 上的 Codex，自动安装并绑定。安装码 10 分钟内有效。',
+        setupError: '生成安装指令失败。请确认当前 API Key 可用后重试。',
+        blocked: '此账号的桌面代理已停用。',
+        device: '设备 {id}',
+        revoke: '撤销设备',
+        confirmRevoke: '撤销后，此设备将无法建立新的桌面代理连接。继续吗？',
+        error: '未能更新设备列表，请重试。'
+      },
       codexModelCatalog: {
         mode: '目录来源',
         remote: '远程目录（Codex 0.156.0+）',

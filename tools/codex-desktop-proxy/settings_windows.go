@@ -72,7 +72,7 @@ func requirePerUserProxy() error {
 		return fmt.Errorf("read Windows proxy policy: %w", err)
 	}
 	if value == 0 {
-		return errors.New("Windows policy requires machine-wide proxy settings. The pilot only changes current-user settings.")
+		return errors.New("Windows policy requires machine-wide proxy settings. This installer only changes current-user settings.")
 	}
 	return nil
 }

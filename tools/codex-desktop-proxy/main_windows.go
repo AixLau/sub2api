@@ -3,12 +3,13 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,17 +18,16 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
-	"golang.org/x/term"
 )
 
 const (
 	binaryName    = "AixLauCodexForwarder.exe"
 	startupPath   = `Software\Microsoft\Windows\CurrentVersion\Run`
-	startupValue  = "AixLau Codex Desktop Pilot"
-	stopEventName = `Local\AixLauCodexDesktopPilotStop`
+	startupValue  = "AixLau Codex Desktop Proxy"
+	stopEventName = `Local\AixLauCodexDesktopProxyStop`
 )
 
-var pilotSettings = proxySettings{Flags: proxyDirect | proxyPAC, PAC: pacURL}
+var desktopSettings = proxySettings{Flags: proxyDirect | proxyPAC, PAC: pacURL}
 
 func main() {
 	if err := run(); err != nil {
@@ -38,13 +38,13 @@ func main() {
 
 func run() error {
 	if len(os.Args) != 2 {
-		return errors.New("Usage: AixLauCodexPilot.exe install | status | uninstall")
+		return errors.New("Usage: AixLauCodexDesktopSetup.exe install | status | uninstall")
 	}
 	data, err := os.UserCacheDir()
 	if err != nil {
 		return err
 	}
-	directory := filepath.Join(data, "AixLau", "CodexDesktopPilot")
+	directory := filepath.Join(data, "AixLau", "CodexDesktopProxy")
 	if os.Args[1] == "serve" {
 		return daemon(directory)
 	}
@@ -61,7 +61,7 @@ func run() error {
 	case "status":
 		return status(directory, key)
 	default:
-		return errors.New("Usage: AixLauCodexPilot.exe install | status | uninstall")
+		return errors.New("Usage: AixLauCodexDesktopSetup.exe install | status | uninstall")
 	}
 }
 
@@ -69,15 +69,23 @@ func install(directory string, key registry.Key) (err error) {
 	if err := requirePerUserProxy(); err != nil {
 		return err
 	}
+	startup, _, err := key.GetStringValue(startupValue)
+	if err == nil && startup == startupCommand(directory) {
+		if err := status(directory, key); err != nil {
+			return fmt.Errorf("existing installation needs attention: %w", err)
+		}
+		fmt.Println("Desktop proxy is already installed and active.")
+		return nil
+	}
+	if !errors.Is(err, registry.ErrNotExist) {
+		return errors.New("The desktop proxy startup entry already exists or could not be read. Run Uninstall.cmd first.")
+	}
 	previous, err := readProxySettings()
 	if err != nil {
 		return err
 	}
 	if previous.Flags&(proxyManual|proxyPAC) != 0 {
-		return errors.New("Turn off the existing Windows manual proxy or setup script before installing the pilot.")
-	}
-	if _, _, err := key.GetStringValue(startupValue); !errors.Is(err, registry.ErrNotExist) {
-		return errors.New("The pilot startup entry already exists or could not be read. Run Uninstall.cmd first.")
+		return errors.New("An existing Windows manual proxy or setup script is active. Pause it before running setup.")
 	}
 	listener, err := net.Listen("tcp4", listenAddress)
 	if err != nil {
@@ -90,6 +98,14 @@ func install(directory string, key registry.Key) (err error) {
 	if err != nil {
 		return err
 	}
+	committed := false
+	defer func() {
+		if !committed {
+			if revokeErr := releaseDevice(credentials); revokeErr != nil {
+				err = errors.Join(err, fmt.Errorf("revoke unused device: %w; remove it from the AixLau device list", revokeErr))
+			}
+		}
+	}()
 	dialer, err := credentialDialer(credentials)
 	if err != nil {
 		return err
@@ -99,22 +115,21 @@ func install(directory string, key registry.Key) (err error) {
 	}
 	encrypted, err := protectCredential([]byte(credentials))
 	if err != nil {
-		return fmt.Errorf("encrypt pilot credential: %w", err)
+		return fmt.Errorf("encrypt desktop proxy credential: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(directory), 0700); err != nil {
 		return err
 	}
 	if err := os.Mkdir(directory, 0700); err != nil {
-		return fmt.Errorf("create pilot directory (run Uninstall.cmd if already installed): %w", err)
+		return fmt.Errorf("create desktop proxy directory (run Uninstall.cmd if already installed): %w", err)
 	}
 	started := false
-	committed := false
 	defer func() {
 		if !committed {
 			if started {
 				err = errors.Join(err, uninstall(directory, key))
 			} else {
-				err = errors.Join(err, removePilotFiles(directory))
+				err = errors.Join(err, removeDesktopProxyFiles(directory))
 			}
 		}
 	}()
@@ -150,12 +165,12 @@ func install(directory string, key registry.Key) (err error) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	if err := localHealth(); err != nil {
-		return fmt.Errorf("start pilot forwarder: %w", err)
+		return fmt.Errorf("start desktop proxy forwarder: %w", err)
 	}
 	if err := key.SetStringValue(startupValue, startupCommand(directory)); err != nil {
 		return err
 	}
-	if err := writeProxySettings(pilotSettings); err != nil {
+	if err := writeProxySettings(desktopSettings); err != nil {
 		return err
 	}
 	if err := status(directory, key); err != nil {
@@ -185,7 +200,7 @@ func status(directory string, key registry.Key) error {
 	fmt.Printf("Startup entry: %t\nWindows PAC active: %t\nForwarder listening: %t\n", installed, active, healthErr == nil)
 	fmt.Printf("Log: %s\n", filepath.Join(directory, "proxy.log"))
 	if !installed || !active || healthErr != nil {
-		return errors.New("Pilot is not fully active.")
+		return errors.New("Desktop proxy is not fully active.")
 	}
 	return nil
 }
@@ -203,13 +218,9 @@ func uninstall(directory string, key registry.Key) error {
 		if err := requirePerUserProxy(); err != nil {
 			return err
 		}
-		contents, err := os.ReadFile(filepath.Join(directory, "previous-proxy.json"))
+		previous, err := savedProxySettings(directory)
 		if err != nil {
 			return fmt.Errorf("restore prior proxy settings: %w", err)
-		}
-		var previous proxySettings
-		if err := json.Unmarshal(contents, &previous); err != nil {
-			return err
 		}
 		if err := writeProxySettings(previous); err != nil {
 			return err
@@ -223,14 +234,14 @@ func uninstall(directory string, key registry.Key) error {
 	if err := stopDaemon(); err != nil {
 		return err
 	}
-	if err := removePilotFiles(directory); err != nil {
+	if err := removeDesktopProxyFiles(directory); err != nil {
 		return err
 	}
-	fmt.Println("Pilot removed.")
+	fmt.Println("Desktop proxy removed.")
 	return nil
 }
 
-func removePilotFiles(directory string) error {
+func removeDesktopProxyFiles(directory string) error {
 	for _, name := range []string{binaryName, "credential.dpapi", "proxy.log", "previous-proxy.json"} {
 		var err error
 		for attempt := 0; attempt < 20; attempt++ {
@@ -269,73 +280,38 @@ func stopDaemon() error {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return errors.New("The pilot forwarder did not stop.")
+	return errors.New("The desktop proxy forwarder did not stop.")
 }
 
 func enrollmentCredential() (string, error) {
-	home := os.Getenv("CODEX_HOME")
-	if home == "" {
-		var err error
-		home, err = os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		home = filepath.Join(home, ".codex")
+	line, err := bufio.NewReader(io.LimitReader(os.Stdin, 96)).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("read desktop proxy setup code: %w", err)
 	}
-	if file, err := os.Open(filepath.Join(home, ".env")); err == nil {
-		defer file.Close()
-		lines := bufio.NewScanner(file)
-		for lines.Scan() {
-			key, value, found := strings.Cut(strings.TrimPrefix(strings.TrimSpace(lines.Text()), "\ufeff"), "=")
-			if !found || key != "HTTPS_PROXY" {
-				continue
-			}
-			address, err := url.Parse(strings.Trim(strings.TrimSpace(value), `"'`))
-			if err == nil && address.Scheme == "https" && address.Host == upstreamAddr && address.User != nil {
-				if password, ok := address.User.Password(); ok {
-					credential := address.User.Username() + ":" + password
-					if _, err := credentialDialer(credential); err == nil {
-						fmt.Println("Using the existing 222 test credential from the Codex configuration.")
-						return credential, nil
-					}
-				}
-			}
-		}
-		if err := lines.Err(); err != nil {
-			return "", err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", err
-	}
-	fmt.Print("222 proxy username: ")
-	username, err := bufio.NewReader(os.Stdin).ReadString('\n')
-	if err != nil {
-		return "", err
-	}
-	fmt.Print("222 proxy password: ")
-	password, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Println()
-	if err != nil {
-		return "", err
-	}
-	defer clear(password)
-	return strings.TrimSpace(username) + ":" + string(password), nil
+	return redeemSetupCode(context.Background(), strings.TrimSpace(line))
 }
 
 func credentialDialer(credential string) (tunnelDialer, error) {
-	username, password, ok := strings.Cut(credential, ":")
-	if !ok || !strings.HasPrefix(username, "codex-win-test-") || password == "" {
-		return tunnelDialer{}, errors.New("A 222 Codex pilot credential is required.")
+	username, token, ok := strings.Cut(credential, ":")
+	if !ok || !validDeviceCredential(username, token) {
+		return tunnelDialer{}, errors.New("A desktop proxy device grant is required.")
 	}
-	return newTunnelDialer(username, password), nil
+	return newTunnelDialer(username, token), nil
 }
 
 func checkUpstream(dialer tunnelDialer) error {
-	conn, _, err := dialer.open(context.Background(), "ab.chatgpt.com:443")
+	const target = "ab.chatgpt.com"
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	conn, _, err := dialer.open(ctx, target+":443")
 	if err != nil {
 		return err
 	}
-	return conn.Close()
+	defer conn.Close()
+	if err := tls.Client(conn, &tls.Config{ServerName: target, MinVersion: tls.VersionTLS12}).HandshakeContext(ctx); err != nil {
+		return fmt.Errorf("verify the official HTTPS endpoint through 222: %w", err)
+	}
+	return nil
 }
 
 func daemon(directory string) error {
@@ -381,7 +357,54 @@ func runForwarder(directory string) error {
 		log.Print(err)
 		return err
 	}
-	err = serveProxy(dialer)
+	err = serveProxy(dialer, func() {
+		if err := restorePACOnLogon(directory); err != nil {
+			log.Printf("Windows PAC: %v", err)
+		}
+	})
 	log.Print(err)
 	return err
+}
+
+func restorePACOnLogon(directory string) error {
+	key, err := registry.OpenKey(registry.CURRENT_USER, startupPath, registry.QUERY_VALUE)
+	if err != nil {
+		return err
+	}
+	defer key.Close()
+	value, _, err := key.GetStringValue(startupValue)
+	if errors.Is(err, registry.ErrNotExist) {
+		return nil
+	} // Initial installation is still in progress.
+	if err != nil {
+		return err
+	}
+	if value != startupCommand(directory) {
+		return nil
+	}
+	if err := requirePerUserProxy(); err != nil {
+		return err
+	}
+	current, err := readProxySettings()
+	if err != nil || current == desktopSettings {
+		return err
+	}
+	previous, err := savedProxySettings(directory)
+	if err != nil {
+		return err
+	}
+	if current != previous {
+		return errors.New("proxy settings changed since installation; leaving them in place")
+	}
+	return writeProxySettings(desktopSettings)
+}
+
+func savedProxySettings(directory string) (proxySettings, error) {
+	var settings proxySettings
+	data, err := os.ReadFile(filepath.Join(directory, "previous-proxy.json"))
+	if err != nil {
+		return settings, err
+	}
+	err = json.Unmarshal(data, &settings)
+	return settings, err
 }

@@ -20,9 +20,9 @@ import (
 const (
 	listenAddress = "127.0.0.1:47321"
 	upstreamHost  = "proxy.aixlau.me"
-	upstreamAddr  = upstreamHost + ":3130"
+	upstreamAddr  = upstreamHost + ":3131"
 	pacURL        = "http://" + listenAddress + "/codex.pac"
-	healthURL     = "http://" + listenAddress + "/codex-pilot-health"
+	healthURL     = "http://" + listenAddress + "/codex-proxy-health"
 )
 
 // Keep this list aligned with the destination ACL on 222.
@@ -32,6 +32,7 @@ var desktopHosts = []string{
 	"chat.openai.com",
 	"chatgpt.com",
 	"desktop.chat.openai.com",
+	"github.com",
 	"persistent.oaistatic.com",
 }
 
@@ -131,9 +132,9 @@ func localProxy(dialer tunnelDialer) http.Handler {
 				w.Header().Set("Content-Type", "application/x-ns-proxy-autoconfig")
 				_, _ = io.WriteString(w, pacScript())
 				return
-			case "/codex-pilot-health":
+			case "/codex-proxy-health":
 				w.Header().Set("Cache-Control", "no-store")
-				_, _ = io.WriteString(w, "aixlau-codex-pilot\n")
+				_, _ = io.WriteString(w, "aixlau-codex-proxy\n")
 				return
 			}
 		}
@@ -178,7 +179,7 @@ func localProxy(dialer tunnelDialer) http.Handler {
 	})
 }
 
-func serveProxy(dialer tunnelDialer) error {
+func serveProxy(dialer tunnelDialer, onListening func()) error {
 	listener, err := net.Listen("tcp4", listenAddress)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", listenAddress, err)
@@ -190,6 +191,9 @@ func serveProxy(dialer tunnelDialer) error {
 		MaxHeaderBytes:    12 << 10,
 	}
 	log.Printf("Listening on %s", listenAddress)
+	if onListening != nil {
+		go onListening()
+	}
 	return server.Serve(listener)
 }
 
@@ -204,7 +208,7 @@ func localHealth() error {
 	if err != nil {
 		return err
 	}
-	if response.StatusCode != http.StatusOK || string(body) != "aixlau-codex-pilot\n" {
+	if response.StatusCode != http.StatusOK || string(body) != "aixlau-codex-proxy\n" {
 		return errors.New("unexpected response from local forwarding port")
 	}
 	return nil

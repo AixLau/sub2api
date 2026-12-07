@@ -1,0 +1,12 @@
+foreground = yes
+pid =
+setuid = stunnel4
+setgid = stunnel4
+sslVersionMin = TLSv1.2
+
+[codex-desktop]
+accept = 0.0.0.0:3131
+connect = 127.0.0.1:3132
+cert = /etc/stunnel/proxy.aixlau.me.crt
+key = /etc/stunnel/proxy.aixlau.me.key
+TIMEOUTidle = 660

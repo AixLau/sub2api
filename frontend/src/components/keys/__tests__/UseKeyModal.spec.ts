@@ -24,6 +24,8 @@ vi.mock('@/composables/useClipboard', () => ({
   })
 }))
 
+vi.mock('../CodexDesktopProxy.vue', () => ({ default: { template: '<div />' } }))
+
 vi.mock('file-saver', () => ({
   saveAs: saveAsMock
 }))

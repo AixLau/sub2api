@@ -1,3 +1,3 @@
 @echo off
-"%~dp0AixLauCodexPilot.exe" status
+"%~dp0AixLauCodexDesktopSetup.exe" status
 pause
